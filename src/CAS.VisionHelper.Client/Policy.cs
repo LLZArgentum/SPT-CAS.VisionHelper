@@ -18,8 +18,15 @@ namespace CAS.VisionHelper.Client
         internal static HashSet<string> IgnoreRoles { get; private set; } =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        private static string _signature;
         private static bool _loggedFirst;
+
+        // 逐项缓存：避免每帧拼接签名字符串造成 GC
+        private static float _lastMax;
+        private static bool _lastIgnore;
+        private static bool _lastIgnoreQuest;
+        private static bool _lastIgnoreLocation;
+        private static bool _lastTeammates;
+        private static string _lastRoles;
 
         internal static float MaxDistance =>
             Settings.MaxDistance != null ? Mathf.Max(1f, Settings.MaxDistance.Value) : 400f;
@@ -57,14 +64,30 @@ namespace CAS.VisionHelper.Client
             }
 
             string rolesRaw = Settings.IgnoreRoles != null ? Settings.IgnoreRoles.Value : string.Empty;
-            string signature = $"{MaxDistance}|{IgnoreOcclusion}|{IgnoreQuestOcclusion}|{IgnoreQuestLocationOcclusion}|{ShowTeammates}|{rolesRaw}";
 
-            if (_loggedFirst && string.Equals(signature, _signature, StringComparison.Ordinal))
+            float max = MaxDistance;
+            bool ignore = IgnoreOcclusion;
+            bool ignoreQuest = IgnoreQuestOcclusion;
+            bool ignoreLocation = IgnoreQuestLocationOcclusion;
+            bool teammates = ShowTeammates;
+
+            if (_loggedFirst
+                && max == _lastMax
+                && ignore == _lastIgnore
+                && ignoreQuest == _lastIgnoreQuest
+                && ignoreLocation == _lastIgnoreLocation
+                && teammates == _lastTeammates
+                && string.Equals(rolesRaw, _lastRoles, StringComparison.Ordinal))
             {
                 return;
             }
 
-            _signature = signature;
+            _lastMax = max;
+            _lastIgnore = ignore;
+            _lastIgnoreQuest = ignoreQuest;
+            _lastIgnoreLocation = ignoreLocation;
+            _lastTeammates = teammates;
+            _lastRoles = rolesRaw;
             IgnoreRoles = SplitRoles(rolesRaw);
             _loggedFirst = true;
 

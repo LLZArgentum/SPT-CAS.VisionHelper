@@ -41,6 +41,14 @@ namespace CAS.VisionHelper.Client
         };
 
         private static readonly Dictionary<int, bool> SeeThroughCache = new Dictionary<int, bool>();
+
+        /// <summary>本统计周期内发射的射线数量（性能日志用）。</summary>
+        internal static long RaycastCount;
+
+        internal static void ResetRaycastCount()
+        {
+            RaycastCount = 0;
+        }
         private static int _cachedMask = -1;
         private static string _cachedMaskSpec;
         private static int _cachedWorldId;
@@ -202,6 +210,8 @@ namespace CAS.VisionHelper.Client
 
                 RaycastHit hit;
                 Vector3 origin = from + dir * traveled;
+
+                RaycastCount++;
 
                 if (!Physics.Raycast(origin, dir, out hit, remain, mask))
                 {

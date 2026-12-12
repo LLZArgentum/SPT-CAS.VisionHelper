@@ -149,6 +149,9 @@ namespace CAS.VisionHelper.Client
         /// <summary>左上角调试 HUD。</summary>
         internal static ConfigEntry<bool> DebugHud;
 
+        /// <summary>每 10 秒输出模组自身耗时统计（排查掉帧用）。</summary>
+        internal static ConfigEntry<bool> PerfLog;
+
         // ---------------- 解析后的值 ----------------
 
         internal static readonly Dictionary<FactionKind, Color> Colors = new Dictionary<FactionKind, Color>();
@@ -281,6 +284,9 @@ namespace CAS.VisionHelper.Client
 
             DebugHud = BindEntry(config, SecAdvanced, "调试 HUD", false,
                 "左上角显示候选/绘制/遮挡计数与策略开关，用于排查链路。");
+
+            PerfLog = BindEntry(config, SecAdvanced, "性能日志", false,
+                "每 10 秒输出一次模组自身耗时（Update / 候选刷新 / 遮挡 / OnGUI）与射线数量，用于排查掉帧。");
         }
 
         /// <summary>调试分区保持可见，其余配置只在配置文件/新界面里维护，不在 ConfigurationManager 里显示。</summary>

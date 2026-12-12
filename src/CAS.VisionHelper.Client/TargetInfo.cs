@@ -58,6 +58,9 @@ namespace CAS.VisionHelper.Client
         internal string Name;
         internal bool Teammate;
 
+        /// <summary>标签缓存签名（颜色 / 名称 / 说明 / 阵营），变化时才重建富文本。</summary>
+        internal int LabelHash;
+
         /// <summary>自定义物品：没有 Transform，直接用世界坐标静态定位。</summary>
         internal bool UseStaticPosition;
         internal Vector3 StaticPosition;

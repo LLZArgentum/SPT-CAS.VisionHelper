@@ -107,6 +107,19 @@ namespace CAS.VisionHelper.Client
         private bool _itemTickPending;
         private string _itemMode = "始终";
 
+        // 转移点：FindObjectsOfType 代价高，改为每 3 秒扫描一次并缓存
+        private EFT.Interactive.TransitPoint[] _transitCache;
+        private float _nextTransitScanAt;
+
+        // 性能统计（每 10 秒输出一次）
+        private float _perfWindowStart = -1f;
+        private int _perfFrames;
+        private double _perfUpdateMs;
+        private double _perfMaxUpdateMs;
+        private double _perfRefreshMs;
+        private double _perfVisibilityMs;
+        private double _perfOnGuiMs;
+
         // 地点标记的刷新节拍（任务地点 / 撤离点 / 转移点 / 临时路径点共用）
         private float _locRefreshAt = -1f;
         private float _locRefreshAlpha = 1f;
@@ -141,6 +154,8 @@ namespace CAS.VisionHelper.Client
 
         private void Update()
         {
+            float perfStart = Time.realtimeSinceStartup;
+
             try
             {
                 if (!Settings.Bound)
@@ -203,7 +218,10 @@ namespace CAS.VisionHelper.Client
                 if (now >= _nextCandidateAt)
                 {
                     _nextCandidateAt = now + 0.2f;
+
+                    float refreshStart = Time.realtimeSinceStartup;
                     RefreshTargets(world, cam);
+                    _perfRefreshMs += (Time.realtimeSinceStartup - refreshStart) * 1000.0;
                 }
 
                 if (!Policy.NeedsLineOfSight)
@@ -217,12 +235,19 @@ namespace CAS.VisionHelper.Client
                 if (now >= _nextVisibilityAt)
                 {
                     _nextVisibilityAt = now + 1f / hz;
+
+                    float visibilityStart = Time.realtimeSinceStartup;
                     RefreshVisibility(world, cam);
+                    _perfVisibilityMs += (Time.realtimeSinceStartup - visibilityStart) * 1000.0;
                 }
             }
             catch (Exception ex)
             {
                 LogErrorThrottled("Update", ex);
+            }
+            finally
+            {
+                PerfFrame(perfStart);
             }
         }
 
@@ -240,6 +265,58 @@ namespace CAS.VisionHelper.Client
             {
                 // 退出阶段忽略
             }
+        }
+
+        /// <summary>每帧计时与 10 秒一次的统计输出（仅在"性能日志"开启时打日志）。</summary>
+        private void PerfFrame(float start)
+        {
+            double ms = (Time.realtimeSinceStartup - start) * 1000.0;
+            _perfUpdateMs += ms;
+            if (ms > _perfMaxUpdateMs)
+            {
+                _perfMaxUpdateMs = ms;
+            }
+
+            _perfFrames++;
+
+            if (Settings.PerfLog == null || !Settings.PerfLog.Value)
+            {
+                _perfWindowStart = -1f;
+                return;
+            }
+
+            float now = Time.unscaledTime;
+            if (_perfWindowStart < 0f)
+            {
+                BeginPerfWindow(now);
+                return;
+            }
+
+            float seconds = now - _perfWindowStart;
+            if (seconds < 10f)
+            {
+                return;
+            }
+
+            int frames = Mathf.Max(1, _perfFrames);
+            VisionHelperPlugin.Logger?.LogInfo(
+                $"[性能] {seconds:0.0}s 帧={frames} 帧时/峰={_perfUpdateMs / frames:0.00}/{_perfMaxUpdateMs:0.00}ms " +
+                $"候选={_perfRefreshMs / seconds:0.0}ms/s 遮挡={_perfVisibilityMs / seconds:0.0}ms/s " +
+                $"OnGUI={_perfOnGuiMs / seconds:0.0}ms/s 目标={_targets.Count} 射线={Occlusion.RaycastCount}");
+
+            BeginPerfWindow(now);
+        }
+
+        private void BeginPerfWindow(float now)
+        {
+            _perfWindowStart = now;
+            _perfFrames = 0;
+            _perfUpdateMs = 0;
+            _perfMaxUpdateMs = 0;
+            _perfRefreshMs = 0;
+            _perfVisibilityMs = 0;
+            _perfOnGuiMs = 0;
+            Occlusion.ResetRaycastCount();
         }
 
         // ------------------------------------------------------------------ 候选
@@ -287,7 +364,11 @@ namespace CAS.VisionHelper.Client
                 _tempWaypoint = Vector3.zero;
                 _hasTempWaypoint = false;
                 _loggedDeadSkip = false;
+                _transitCache = null;
+                _nextTransitScanAt = 0f;
+                _perfWindowStart = -1f;
                 Occlusion.ResetForWorld(world);
+                Occlusion.ResetRaycastCount();
                 VisionHelperPlugin.Logger?.LogInfo($"{Tag} 检测到新战局，已清空上一局的缓存。");
             }
 
@@ -766,15 +847,22 @@ namespace CAS.VisionHelper.Client
         /// </summary>
         private void RefreshTransitPoints(Vector3 mePos)
         {
-            EFT.Interactive.TransitPoint[] points;
-            try
+            float now = Time.unscaledTime;
+            if (_transitCache == null || now >= _nextTransitScanAt)
             {
-                points = UnityEngine.Object.FindObjectsOfType<EFT.Interactive.TransitPoint>(true);
+                _nextTransitScanAt = now + 3f;
+                try
+                {
+                    _transitCache = UnityEngine.Object.FindObjectsOfType<EFT.Interactive.TransitPoint>(true);
+                }
+                catch
+                {
+                    _transitCache = null;
+                    return;
+                }
             }
-            catch
-            {
-                return;
-            }
+
+            EFT.Interactive.TransitPoint[] points = _transitCache;
 
             if (points == null || points.Length == 0)
             {
@@ -1724,6 +1812,30 @@ namespace CAS.VisionHelper.Client
                     continue;
                 }
 
+                // 屏幕外的目标不参与遮挡判定（画不到，射线纯属浪费）
+                Vector3 approx;
+                try
+                {
+                    approx = target.UseStaticPosition
+                        ? target.StaticPosition + target.AnchorOffset
+                        : target.Anchor.position + target.AnchorOffset;
+                }
+                catch
+                {
+                    approx = camPos;
+                }
+
+                float px;
+                float py;
+                if (!CameraResolver.TryProject(cam, approx, out px, out py)
+                    || px < -120f || px > Screen.width + 120f
+                    || py < -120f || py > Screen.height + 120f)
+                {
+                    _visible[target.Id] = true;
+                    _pending[target.Id] = 0;
+                    continue;
+                }
+
                 bool raw;
                 try
                 {
@@ -1805,6 +1917,7 @@ namespace CAS.VisionHelper.Client
                     return;
                 }
 
+                float guiStart = Time.realtimeSinceStartup;
                 Matrix4x4 oldMatrix = GUI.matrix;
                 Color oldColor = GUI.color;
 
@@ -1867,6 +1980,7 @@ namespace CAS.VisionHelper.Client
                 {
                     GUI.color = oldColor;
                     GUI.matrix = oldMatrix;
+                    _perfOnGuiMs += (Time.realtimeSinceStartup - guiStart) * 1000.0;
                 }
             }
             catch (Exception ex)
@@ -1927,7 +2041,7 @@ namespace CAS.VisionHelper.Client
                 _tickPending = true;
                 _enemyTickAt = now;
                 _enemyManualAt = now;
-                VisionHelperPlugin.Logger?.LogInfo("[标记] 强制刷新：" + refreshKey);
+                VisionHelperPlugin.Logger?.LogDebug("[标记] 强制刷新：" + refreshKey);
             }
 
             if (_refreshAt < 0f)
@@ -2037,7 +2151,7 @@ namespace CAS.VisionHelper.Client
                 _itemTickPending = true;
                 _itemTickAt = now;
                 _itemManualAt = now;
-                VisionHelperPlugin.Logger?.LogInfo("[标记] 物品强制刷新：" + refreshKey);
+                VisionHelperPlugin.Logger?.LogDebug("[标记] 物品强制刷新：" + refreshKey);
             }
 
             if (mode == "始终")
@@ -2104,7 +2218,7 @@ namespace CAS.VisionHelper.Client
             {
                 _locRefreshAt = now;
                 _locActivated = true;
-                VisionHelperPlugin.Logger?.LogInfo("[标记] 地点强制刷新：" + refreshKey);
+                VisionHelperPlugin.Logger?.LogDebug("[标记] 地点强制刷新：" + refreshKey);
             }
 
             if (mode == "始终")
@@ -2143,6 +2257,26 @@ namespace CAS.VisionHelper.Client
 
             float fade = EnemyPageConfig.FadeSeconds(config.RefreshMode, config.Fade, config.RefreshSeconds);
             _locRefreshAlpha = fade > 0f ? Mathf.Clamp01(1f - (now - _locRefreshAt) / fade) : 1f;
+        }
+
+        /// <summary>标签内容签名：颜色 / 名称 / 说明 / 阵营变化时才重建富文本。</summary>
+        private static int LabelSignature(TargetInfo target)
+        {
+            unchecked
+            {
+                int h = 17;
+                h = h * 31 + (target.Name ?? string.Empty).GetHashCode();
+                h = h * 31 + (target.Info ?? string.Empty).GetHashCode();
+                h = h * 31 + (target.FactionLabel ?? string.Empty).GetHashCode();
+                h = h * 31 + target.Kind.GetHashCode();
+                h = h * 31 + target.Location.GetHashCode();
+                h = h * 31 + (target.Teammate ? 1 : 0);
+                h = h * 31 + (target.LocationAvailable ? 1 : 0);
+                h = h * 31 + target.Color.r.GetHashCode();
+                h = h * 31 + target.Color.g.GetHashCode();
+                h = h * 31 + target.Color.b.GetHashCode();
+                return h;
+            }
         }
 
         private void DrawMarkers(Camera cam, Vector3 mePos)
@@ -2290,13 +2424,19 @@ namespace CAS.VisionHelper.Client
                 }
 
                 // 阵营/名称/配色可能随时被改，绘制前重建标签，保证即时生效
-                if (target.Location != LocationKind.None)
+                int labelHash = LabelSignature(target);
+                if (target.LabelHash != labelHash)
                 {
-                    BuildLocationLabels(target);
-                }
-                else if (!target.IsQuestItem)
-                {
-                    BuildEnemyLabels(target, target.Teammate);
+                    target.LabelHash = labelHash;
+
+                    if (target.Location != LocationKind.None)
+                    {
+                        BuildLocationLabels(target);
+                    }
+                    else if (!target.IsQuestItem)
+                    {
+                        BuildEnemyLabels(target, target.Teammate);
+                    }
                 }
 
                 DrawOne(target, sx, sy, size, opacity, glyphStyle, distance);
