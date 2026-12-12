@@ -1,0 +1,2638 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using EFT;
+using EFT.Interactive;
+using UnityEngine;
+
+namespace CAS.VisionHelper.Client
+{
+    /// <summary>
+    /// 每帧驱动 + IMGUI 绘制（敌人标记 / 任务物品标记 / 具体标记点）。
+    ///
+    /// 【频率分层（性能与稳定性的折中）】
+    ///   · 候选重建 5Hz：玩家列表 + 任务物品集合、身份分类、拼标签文字（字符串分配在这里）；
+    ///   · 视线判定 15Hz：敌人 3 条射线 / 物品 1 条射线，带翻转确认（抗抖动）；
+    ///   · 绘制    每帧：只做投影 + GUI 调用，无物理查询、无字符串拼接（除距离）。
+    ///
+    /// 【遮挡】"无条件显示标记" 打开时完全跳过视线判定（纯透视）；
+    ///   关闭时敌人按 头/胸/骨盆 三点、物品按单点做射线判定。
+    ///
+    /// 【投影】WorldToViewportPoint（归一化）→ 屏幕像素，兼容 DLSS / FSR 超分。
+    /// </summary>
+    public class MarkerBehaviour : MonoBehaviour
+    {
+        /// <summary>Il2CppInterop 注入类型必须提供 (IntPtr) 构造函数。</summary>
+        public MarkerBehaviour(IntPtr ptr) : base(ptr) { }
+
+        private const string Tag = "[VisionHelper]";
+
+        private const float EnemyTriangleOffset = 0.34f;
+        private const float ItemTriangleOffset = 0.30f;
+        private static readonly Vector3 ItemAnchorOffset = new Vector3(0f, 0.06f, 0f);
+
+        // 任务地点：取区域中点，再把标记抬到地面上方一点，避免贴地看不清
+        private static readonly Vector3 QuestLocationAnchorOffset = new Vector3(0f, 0.40f, 0f);
+        private const float QuestLocationTriangleOffset = 0.50f;
+
+        // 撤离点 / 转移点 / 路径点：同样抬离地面
+        private static readonly Vector3 LocationAnchorOffset = new Vector3(0f, 0.50f, 0f);
+        private const float LocationTriangleOffset = 0.50f;
+
+        private List<TargetInfo> _targets;
+        private Dictionary<string, TargetInfo> _cache;
+        private Dictionary<string, bool> _visible;
+        private Dictionary<string, int> _pending;
+
+        /// <summary>临时路径点（F7）：只保留最新一个，换局清空。</summary>
+        private Vector3 _tempWaypoint;
+        private bool _hasTempWaypoint;
+
+        private float _nextCandidateAt;
+        private float _nextVisibilityAt;
+
+        private bool _hotkeyOn = true;
+        private int _lastWorldId;
+        private bool _loggedFirstDraw;
+        private bool _loggedNoWorld;
+        private bool _loggedQuestScan;
+        private bool _loggedQuestLocationScan;
+
+        private static float _lastErrorAt;
+        private static GUIStyle _hudStyle;
+
+        // ------------------------------------------------------------------ 状态
+
+        private void EnsureState()
+        {
+            if (_targets == null)
+            {
+                _targets = new List<TargetInfo>();
+            }
+
+            if (_cache == null)
+            {
+                _cache = new Dictionary<string, TargetInfo>(StringComparer.Ordinal);
+            }
+
+            if (_visible == null)
+            {
+                _visible = new Dictionary<string, bool>(StringComparer.Ordinal);
+            }
+
+            if (_pending == null)
+            {
+                _pending = new Dictionary<string, int>(StringComparer.Ordinal);
+            }
+        }
+
+        private bool IsMarkerOn()
+        {
+            return Settings.Bound && Settings.Enabled.Value && _hotkeyOn;
+        }
+
+        // ------------------------------------------------------------------ Update
+
+        private float _refreshAt = -1f;
+        private float _refreshAlpha = 1f;
+        private string _lastRefreshMode;
+        private string _currentMode = "始终";
+        private bool _refreshActivated;
+        private bool _tickPending;
+
+        private float _itemRefreshAt = -1f;
+        private float _itemRefreshAlpha = 1f;
+        private string _itemLastMode;
+        private bool _itemActivated;
+        private bool _itemTickPending;
+        private string _itemMode = "始终";
+
+        // 地点标记的刷新节拍（任务地点 / 撤离点 / 转移点 / 临时路径点共用）
+        private float _locRefreshAt = -1f;
+        private float _locRefreshAlpha = 1f;
+        private string _locLastMode;
+        private bool _locActivated;
+        private string _locMode = "始终";
+
+        /// <summary>本局是否已经提示过"跳过死亡玩家"（避免刷屏）。</summary>
+        private bool _loggedDeadSkip;
+
+        // 刷新跟踪 HUD：最近一次自动 tick / 手动刷新的时间（unscaledTime）
+        private float _enemyTickAt = -10f;
+        private float _enemyManualAt = -10f;
+        private float _itemTickAt = -10f;
+        private float _itemManualAt = -10f;
+
+        /// <summary>配置界面打开时调用：把 F8 的临时开关恢复到"开"，避免标记处于关闭状态让人误以为失灵。</summary>
+        internal static void EnsureMarkerVisible()
+        {
+            MarkerBehaviour behaviour = VisionHelperPlugin.Behaviour;
+            if (behaviour == null)
+            {
+                return;
+            }
+
+            if (!behaviour._hotkeyOn)
+            {
+                behaviour._hotkeyOn = true;
+                VisionHelperPlugin.Logger?.LogInfo("[标记] 打开配置界面，已自动恢复标记显示");
+            }
+        }
+
+        private void Update()
+        {
+            try
+            {
+                if (!Settings.Bound)
+                {
+                    return;
+                }
+
+                EnsureState();
+
+                if (Settings.ToggleKey != null && Input.GetKeyDown(Settings.ToggleKey.Value))
+                {
+                    _hotkeyOn = !_hotkeyOn;
+                    VisionHelperPlugin.Logger?.LogInfo(
+                        _hotkeyOn ? $"{Tag} 标记已开启（热键）" : $"{Tag} 标记已关闭（热键）");
+                }
+
+                if (Settings.MasterHotkey != null && Settings.MasterHotkey.Value != KeyCode.None
+                    && Time.unscaledTime - EnemyPageConfig.LastBindAt > 0.4f
+                    && Input.GetKeyDown(Settings.MasterHotkey.Value))
+                {
+                    Settings.Enabled.Value = !Settings.Enabled.Value;
+                    VisionHelperPlugin.Logger?.LogInfo(
+                        Settings.Enabled.Value ? $"{Tag} 模组已开启（总开关热键）" : $"{Tag} 模组已关闭（总开关热键）");
+                }
+
+                Policy.Refresh();
+                UpdateRefreshCycle();
+                UpdateItemRefreshCycle();
+                UpdateLocationRefreshCycle();
+                HandlePlaceHotkeys();
+
+                if (!IsMarkerOn())
+                {
+                    if (_targets.Count > 0)
+                    {
+                        _targets.Clear();
+                    }
+
+                    return;
+                }
+
+                float now = Time.unscaledTime;
+                GameWorld world = GameState.World();
+                Camera cam = CameraResolver.Resolve();
+
+                if (world == null || cam == null)
+                {
+                    if (!_loggedNoWorld)
+                    {
+                        _loggedNoWorld = true;
+                        VisionHelperPlugin.Logger?.LogInfo($"{Tag} 尚未进入战局（等待 GameWorld/相机）。");
+                    }
+
+                    _targets.Clear();
+                    return;
+                }
+
+                _loggedNoWorld = false;
+
+                if (now >= _nextCandidateAt)
+                {
+                    _nextCandidateAt = now + 0.2f;
+                    RefreshTargets(world, cam);
+                }
+
+                if (!Policy.NeedsLineOfSight)
+                {
+                    return;
+                }
+
+                float hz = Settings.RefreshHz != null ? Settings.RefreshHz.Value : 15f;
+                hz = Mathf.Clamp(hz, 2f, 30f);
+
+                if (now >= _nextVisibilityAt)
+                {
+                    _nextVisibilityAt = now + 1f / hz;
+                    RefreshVisibility(world, cam);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogErrorThrottled("Update", ex);
+            }
+        }
+
+        /// <summary>组件销毁时清一下状态，避免换局/卸载后持有引用。</summary>
+        private void OnDestroy()
+        {
+            try
+            {
+                _targets?.Clear();
+                _cache?.Clear();
+                _visible?.Clear();
+                _pending?.Clear();
+            }
+            catch
+            {
+                // 退出阶段忽略
+            }
+        }
+
+        // ------------------------------------------------------------------ 候选
+
+        private void RefreshTargets(GameWorld world, Camera cam)
+        {
+            _targets.Clear();
+
+            if (!GameState.IsRaidLike(world))
+            {
+                return;
+            }
+
+            Player me;
+            try
+            {
+                me = world.MainPlayer;
+            }
+            catch
+            {
+                me = null;
+            }
+
+            if (me == null)
+            {
+                return;
+            }
+
+            int worldId;
+            try
+            {
+                worldId = world.GetInstanceID();
+            }
+            catch
+            {
+                worldId = 0;
+            }
+
+            if (worldId != _lastWorldId)
+            {
+                _lastWorldId = worldId;
+                _cache.Clear();
+                _visible.Clear();
+                _pending.Clear();
+                _tempWaypoint = Vector3.zero;
+                _hasTempWaypoint = false;
+                _loggedDeadSkip = false;
+                Occlusion.ResetForWorld(world);
+                VisionHelperPlugin.Logger?.LogInfo($"{Tag} 检测到新战局，已清空上一局的缓存。");
+            }
+
+            Settings.RefreshColors();
+
+            Vector3 mePos;
+            try
+            {
+                mePos = me.Transform.position;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (Settings.EnemyMarkersEnabled == null || Settings.EnemyMarkersEnabled.Value)
+            {
+                RefreshEnemies(world, me, mePos);
+            }
+
+            if (Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value)
+            {
+                RefreshQuestItems(world, mePos);
+            RefreshCustomItems(world, mePos);
+            }
+
+            if (Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value)
+            {
+                PlacePageConfig place = PlacePageConfig.Current;
+
+                if (place.QuestEnabled)
+                {
+                    RefreshQuestLocations(me, mePos);
+                }
+
+                if (place.ExtractEnabled)
+                {
+                    RefreshExtractPoints(world, me, mePos);
+                }
+
+                if (place.TransitEnabled)
+                {
+                    RefreshTransitPoints(mePos);
+                }
+
+                if (place.TempWaypointEnabled)
+                {
+                    RefreshWaypoints(mePos);
+                }            }
+        }
+
+        /// <summary>
+        /// 进行中任务的地点：直接读玩家身上的 <c>QuestLocationObjectsController</c>，
+        /// 它维护场景里所有任务地点对象（MonoBehaviour），并负责按任务状态过滤。
+        /// 位置取对象中点（transform.position）。
+        /// </summary>
+        private void RefreshQuestLocations(Player me, Vector3 mePos)
+        {
+            if (me == null)
+            {
+                return;
+            }
+
+            EFT.Quests.QuestLocationObjectsController controller;
+            try
+            {
+                controller = me.QuestLocationObjectsController;
+            }
+            catch
+            {
+                controller = null;
+            }
+
+            if (controller == null)
+            {
+                return;
+            }
+
+            Il2CppSystem.Collections.Generic.IReadOnlyList<EFT.Quests.QuestLocationObject> objects;
+            try
+            {
+                objects = controller.QuestObjects;
+            }
+            catch
+            {
+                objects = null;
+            }
+
+            if (objects == null)
+            {
+                return;
+            }
+
+            int count;
+            try
+            {
+                count = objects.Count;
+            }
+            catch
+            {
+                return;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            int active = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                EFT.Quests.QuestLocationObject locationObject;
+                try
+                {
+                    locationObject = objects[i];
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (locationObject == null)
+                {
+                    continue;
+                }
+
+                EFT.Quests.Quest quest = null;
+                EFT.Quests.Condition condition = null;
+                bool isActive;
+                try
+                {
+                    isActive = controller.IsQuestObjectActive(locationObject, out quest, out condition);
+                }
+                catch
+                {
+                    isActive = false;
+                }
+
+                if (!isActive)
+                {
+                    continue;
+                }
+
+                Transform anchor;
+                try
+                {
+                    anchor = locationObject.transform;
+                }
+                catch
+                {
+                    anchor = null;
+                }
+
+                if (anchor == null)
+                {
+                    continue;
+                }
+
+                Vector3 position;
+                try
+                {
+                    position = anchor.position;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                PlacePageConfig place = PlacePageConfig.Current;
+                float limit = Policy.MaxDistance;
+
+                float distance;
+                try
+                {
+                    distance = Vector3.Distance(mePos, position);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (distance > limit)
+                {
+                    continue;
+                }
+
+                string questName = SafeQuestName(quest);
+
+                // 同一任务可能有多个地点（不同区域），按"任务名 + 位置"去重
+                string dedupeKey = questName + "@" +
+                                   Mathf.RoundToInt(position.x / 2f) + "," +
+                                   Mathf.RoundToInt(position.y / 2f) + "," +
+                                   Mathf.RoundToInt(position.z / 2f);
+                if (!seen.Add(dedupeKey))
+                {
+                    continue;
+                }
+
+                string id = "qloc:" + SafeInstanceId(locationObject);
+
+                TargetInfo entry;
+                if (!_cache.TryGetValue(id, out entry))
+                {
+                    entry = new TargetInfo { Id = id };
+                    _cache[id] = entry;
+                }
+
+                bool nameChanged = !string.Equals(entry.Name, questName, StringComparison.Ordinal);
+
+                entry.Player = null;
+                entry.Anchor = anchor;
+                entry.AnchorOffset = QuestLocationAnchorOffset;
+                entry.TriangleOffset = QuestLocationTriangleOffset;
+                entry.IsQuestItem = false;
+                entry.IsQuestLocation = true;
+                entry.Location = LocationKind.Quest;
+                entry.LocationAvailable = true;
+                entry.Kind = FactionKind.Other;
+                entry.Color = place.QuestColorValue;
+                entry.FactionLabel = string.Empty;
+                entry.Name = questName;
+                entry.Info = SafeConditionInfo(condition);
+                entry.Teammate = false;
+
+                if (nameChanged || string.IsNullOrEmpty(entry.Rich))
+                {
+                    BuildLocationLabels(entry);
+                }
+
+                _targets.Add(entry);
+                active++;
+            }
+
+            if (!_loggedQuestLocationScan)
+            {
+                _loggedQuestLocationScan = true;
+                VisionHelperPlugin.Logger?.LogInfo(
+                    $"[VisionHelper] 任务地点标记已启用，本次扫描进行中地点 {active} 个（上限 {Policy.MaxDistance:0}m）。");
+            }
+        }
+
+        /// <summary>
+        /// 撤离点：读 GameWorld.ExfiltrationController 的撤离点数组。
+        /// 可用性按 EExfiltrationStatus 判定（RegularMode / Countdown 视为可用），
+        /// 颜色分别取 place.json 的 A / U 色。
+        /// </summary>
+        private void RefreshExtractPoints(GameWorld world, Player me, Vector3 mePos)
+        {
+            CommonAssets.Scripts.Game.ExfiltrationController controller;
+            try
+            {
+                controller = world.ExfiltrationController;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (controller == null)
+            {
+                return;
+            }
+
+            bool scav = false;
+            try
+            {
+                scav = me != null && me.Profile != null && me.Profile.Side == EPlayerSide.Savage;
+            }
+            catch
+            {
+                scav = false;
+            }
+
+            PlacePageConfig place = PlacePageConfig.Current;
+            float limit = Policy.MaxDistance;
+
+            if (scav)
+            {
+                Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<EFT.Interactive.ScavExfiltrationPoint> scavPoints;
+                try
+                {
+                    scavPoints = controller.ScavExfiltrationPoints;
+                }
+                catch
+                {
+                    return;
+                }
+
+                if (scavPoints == null)
+                {
+                    return;
+                }
+
+                int scavCount;
+                try
+                {
+                    scavCount = scavPoints.Length;
+                }
+                catch
+                {
+                    return;
+                }
+
+                for (int i = 0; i < scavCount; i++)
+                {
+                    EFT.Interactive.ScavExfiltrationPoint point;
+                    try
+                    {
+                        point = scavPoints[i];
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    CollectExfiltrationPoint(point, "exfilS:", mePos, limit, place);
+                }
+
+                return;
+            }
+
+            Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<EFT.Interactive.ExfiltrationPoint> points;
+            try
+            {
+                points = controller.ExfiltrationPoints;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (points == null)
+            {
+                return;
+            }
+
+            int count;
+            try
+            {
+                count = points.Length;
+            }
+            catch
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                EFT.Interactive.ExfiltrationPoint point;
+                try
+                {
+                    point = points[i];
+                }
+                catch
+                {
+                    continue;
+                }
+
+                CollectExfiltrationPoint(point, "exfil:", mePos, limit, place);
+            }
+        }
+
+        /// <summary>把单个撤离点转成绘制条目（PMC / Scav 两条数组共用）。</summary>
+        private void CollectExfiltrationPoint(EFT.Interactive.ExfiltrationPoint point, string keyPrefix,
+            Vector3 mePos, float limit, PlacePageConfig place)
+        {
+            if (point == null)
+            {
+                return;
+            }
+
+            Transform anchor;
+            try
+            {
+                anchor = point.transform;
+            }
+            catch
+            {
+                anchor = null;
+            }
+
+            if (anchor == null)
+            {
+                return;
+            }
+
+            Vector3 position;
+            try
+            {
+                position = anchor.position;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (Vector3.Distance(mePos, position) > limit)
+            {
+                return;
+            }
+
+            bool available = IsExfiltrationAvailable(point);
+            string id = keyPrefix + SafeInstanceId(point);
+
+            TargetInfo entry;
+            if (!_cache.TryGetValue(id, out entry))
+            {
+                entry = new TargetInfo { Id = id };
+                _cache[id] = entry;
+            }
+
+            entry.Player = null;
+            entry.Anchor = anchor;
+            entry.AnchorOffset = LocationAnchorOffset;
+            entry.TriangleOffset = LocationTriangleOffset;
+            entry.IsQuestItem = false;
+            entry.IsQuestLocation = true;
+            entry.Location = LocationKind.Extract;
+            entry.LocationAvailable = available;
+            entry.Kind = FactionKind.Other;
+            entry.Color = available ? place.ExtractAvailableColorValue : place.ExtractUnavailableColorValue;
+            entry.FactionLabel = string.Empty;
+            entry.Name = SafeExfiltrationName(point);
+            entry.Info = null;
+            entry.Teammate = false;
+            BuildLocationLabels(entry);
+
+            _targets.Add(entry);
+        }
+
+        private static bool IsExfiltrationAvailable(EFT.Interactive.ExfiltrationPoint point)
+        {
+            try
+            {
+                EFT.Interactive.EExfiltrationStatus status = point.Status;
+                return status == EFT.Interactive.EExfiltrationStatus.RegularMode
+                       || status == EFT.Interactive.EExfiltrationStatus.Countdown;
+            }
+            catch
+            {
+                // 读不到状态时按可用处理，避免把能走的点标成红的
+                return true;
+            }
+        }
+
+        private static string SafeExfiltrationName(EFT.Interactive.ExfiltrationPoint point)
+        {
+            try
+            {
+                EFT.Interactive.ExitTriggerSettings settings = point.Settings;
+                if (settings != null && !string.IsNullOrEmpty(settings.Name))
+                {
+                    return Sanitize(settings.Name);
+                }
+            }
+            catch
+            {
+                // 退回 Description
+            }
+
+            try
+            {
+                if (!string.IsNullOrEmpty(point.Description))
+                {
+                    return Sanitize(point.Description);
+                }
+            }
+            catch
+            {
+                // 退回通用名
+            }
+
+            return "撤离点";
+        }
+
+        /// <summary>
+        /// 转移点：场景里数量很少，直接 FindObjectsOfType（带 inactive），
+        /// 可用性看 TransitPoint.IsActive && Enabled。
+        /// </summary>
+        private void RefreshTransitPoints(Vector3 mePos)
+        {
+            EFT.Interactive.TransitPoint[] points;
+            try
+            {
+                points = UnityEngine.Object.FindObjectsOfType<EFT.Interactive.TransitPoint>(true);
+            }
+            catch
+            {
+                return;
+            }
+
+            if (points == null || points.Length == 0)
+            {
+                return;
+            }
+
+            PlacePageConfig place = PlacePageConfig.Current;
+            float limit = Policy.MaxDistance;
+
+            for (int i = 0; i < points.Length; i++)
+            {
+                EFT.Interactive.TransitPoint point = points[i];
+                if (point == null)
+                {
+                    continue;
+                }
+
+                Transform anchor;
+                try
+                {
+                    anchor = point.transform;
+                }
+                catch
+                {
+                    anchor = null;
+                }
+
+                if (anchor == null)
+                {
+                    continue;
+                }
+
+                Vector3 position;
+                try
+                {
+                    position = anchor.position;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (Vector3.Distance(mePos, position) > limit)
+                {
+                    continue;
+                }
+
+                bool available = IsTransitAvailable(point);
+                string id = "transit:" + SafeInstanceId(point);
+
+                TargetInfo entry;
+                if (!_cache.TryGetValue(id, out entry))
+                {
+                    entry = new TargetInfo { Id = id };
+                    _cache[id] = entry;
+                }
+
+                entry.Player = null;
+                entry.Anchor = anchor;
+                entry.AnchorOffset = LocationAnchorOffset;
+                entry.TriangleOffset = LocationTriangleOffset;
+                entry.IsQuestItem = false;
+                entry.IsQuestLocation = true;
+                entry.Location = LocationKind.Transit;
+                entry.LocationAvailable = available;
+                entry.Kind = FactionKind.Other;
+                entry.Color = available ? place.TransitAvailableColorValue : place.TransitUnavailableColorValue;
+                entry.FactionLabel = string.Empty;
+                entry.Name = SafeTransitName(point);
+                entry.Info = null;
+                entry.Teammate = false;
+                BuildLocationLabels(entry);
+
+                _targets.Add(entry);
+            }
+        }
+
+        private static bool IsTransitAvailable(EFT.Interactive.TransitPoint point)
+        {
+            try
+            {
+                return point.IsActive && point.Enabled;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        private static string SafeTransitName(EFT.Interactive.TransitPoint point)
+        {
+            try
+            {
+                if (point.parameters != null)
+                {
+                    if (!string.IsNullOrEmpty(point.parameters.name))
+                    {
+                        return Sanitize(point.parameters.name);
+                    }
+
+                    if (!string.IsNullOrEmpty(point.parameters.description))
+                    {
+                        return Sanitize(point.parameters.description);
+                    }
+                }
+            }
+            catch
+            {
+                // 退回 Description
+            }
+
+            try
+            {
+                if (!string.IsNullOrEmpty(point.Description))
+                {
+                    return Sanitize(point.Description);
+                }
+            }
+            catch
+            {
+                // 退回通用名
+            }
+
+            return "转移点";
+        }
+
+        /// <summary>临时路径点：只画最新记录的那一个（F7 在脚下记录/更新）。</summary>
+        private void RefreshWaypoints(Vector3 mePos)
+        {
+            if (!_hasTempWaypoint)
+            {
+                return;
+            }
+
+            PlacePageConfig place = PlacePageConfig.Current;
+            if (!place.TempWaypointEnabled)
+            {
+                return;
+            }
+
+            Vector3 position = _tempWaypoint;
+            if (Vector3.Distance(mePos, position) > Policy.MaxDistance)
+            {
+                return;
+            }
+
+            const string id = "wp:temp";
+
+            TargetInfo entry;
+            if (!_cache.TryGetValue(id, out entry))
+            {
+                entry = new TargetInfo { Id = id };
+                _cache[id] = entry;
+            }
+
+            entry.Player = null;
+            entry.Anchor = null;
+            entry.UseStaticPosition = true;
+            entry.StaticPosition = position;
+            entry.AnchorOffset = LocationAnchorOffset;
+            entry.TriangleOffset = LocationTriangleOffset;
+            entry.IsQuestItem = false;
+            entry.IsQuestLocation = true;
+            entry.Location = LocationKind.Waypoint;
+            entry.LocationAvailable = true;
+            entry.Kind = FactionKind.Other;
+            entry.Color = place.TempWaypointColorValue;
+            entry.FactionLabel = string.Empty;
+            entry.Name = "临时路径点";
+            entry.Info = null;
+            entry.Teammate = false;
+            BuildLocationLabels(entry);
+
+            _targets.Add(entry);
+        }
+
+        /// <summary>地点标记热键：F6 开关地点标记；F7 记录/更新临时路径点。</summary>
+        private void HandlePlaceHotkeys()
+        {
+            if (Settings.LocationMarkersEnabled == null)
+            {
+                return;
+            }
+
+            PlacePageConfig place = PlacePageConfig.Current;
+
+            KeyCode toggle = EnemyPageConfig.ParseKey(place.Hotkey);
+            if (toggle != KeyCode.None
+                && Time.unscaledTime - EnemyPageConfig.LastBindAt > 0.4f
+                && Input.GetKeyDown(toggle))
+            {
+                Settings.LocationMarkersEnabled.Value = !Settings.LocationMarkersEnabled.Value;
+                VisionHelperPlugin.Logger?.LogInfo(
+                    Settings.LocationMarkersEnabled.Value
+                        ? $"{Tag} 地点标记已开启（热键）"
+                        : $"{Tag} 地点标记已关闭（热键）");
+                return;
+            }
+
+            if (!Settings.LocationMarkersEnabled.Value || !place.TempWaypointEnabled || !IsMarkerOn())
+            {
+                return;
+            }
+
+            KeyCode waypointKey = EnemyPageConfig.ParseKey(place.TempWaypointHotkey);
+            if (waypointKey == KeyCode.None
+                || Time.unscaledTime - EnemyPageConfig.LastBindAt < 0.4f
+                || !Input.GetKeyDown(waypointKey))
+            {
+                return;
+            }
+
+            GameWorld world = GameState.World();
+            Player me = world != null ? world.MainPlayer : null;
+            if (me == null)
+            {
+                return;
+            }
+
+            Vector3 position;
+            try
+            {
+                position = me.Transform.position;
+            }
+            catch
+            {
+                return;
+            }
+
+            _tempWaypoint = position;
+            _hasTempWaypoint = true;
+            VisionHelperPlugin.Logger?.LogInfo($"{Tag} 临时路径点已更新：{position}");
+        }
+
+        private static string SafeConditionInfo(EFT.Quests.Condition condition)
+        {
+            try
+            {
+                if (condition != null)
+                {
+                    string text = condition.FormattedDescription;
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        text = Sanitize(text).Replace("\r", " ").Replace("\n", " ").Trim();
+                        if (text.Length > 40)
+                        {
+                            text = text.Substring(0, 40) + "…";
+                        }
+
+                        return text;
+                    }
+                }
+            }
+            catch
+            {
+                // 没有描述就留空
+            }
+
+            return string.Empty;
+        }
+
+        private static string SafeQuestName(EFT.Quests.Quest quest)
+        {
+            try
+            {
+                if (quest != null)
+                {
+                    string name = quest.Name;
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        return Sanitize(name);
+                    }
+
+                    var template = quest.Template;
+                    if (template != null && !string.IsNullOrEmpty(template.Name))
+                    {
+                        return Sanitize(template.Name);
+                    }
+                }
+            }
+            catch
+            {
+                // 退回通用名
+            }
+
+            return "任务地点";
+        }
+
+        private static string SafeInstanceId(UnityEngine.Object obj)
+        {
+            try
+            {
+                return obj.GetInstanceID().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch
+            {
+                return "0";
+            }
+        }
+
+        /// <summary>自定义物品：遍历 GameWorld.AllLoot，把模板 ID 命中的战利品做成标记。</summary>
+        private void RefreshCustomItems(GameWorld world, Vector3 mePos)
+        {
+            if (Settings.QuestItemMarkers == null || !Settings.QuestItemMarkers.Value)
+            {
+                return;
+            }
+
+            CustomItemStore store = CustomItemStore.Current;
+            if (store == null || store.Items == null || store.Items.Count == 0)
+            {
+                return;
+            }
+
+            var lookup = new System.Collections.Generic.Dictionary<string, CustomItemStore.CustomItem>(
+                store.Items.Count, StringComparer.Ordinal);
+            for (int i = 0; i < store.Items.Count; i++)
+            {
+                CustomItemStore.CustomItem custom = store.Items[i];
+                if (custom == null || !custom.Visible || string.IsNullOrEmpty(custom.Id))
+                {
+                    continue;
+                }
+
+                if (!lookup.ContainsKey(custom.Id))
+                {
+                    lookup[custom.Id] = custom;
+                }
+            }
+
+            if (lookup.Count == 0)
+            {
+                return;
+            }
+
+            // 用"场景里还存在的战利品"而不是 AllLoot 快照：物品被捡走后 LootItem 会被销毁/移除，
+            // 标记也会随之消失。
+            var lootItems = world.LootItems;
+            if (lootItems == null)
+            {
+                return;
+            }
+
+            int lootCount = lootItems.Count;
+            for (int i = 0; i < lootCount; i++)
+            {
+                EFT.Interactive.LootItem loot = lootItems.GetByIndex(i);
+                if (loot == null)
+                {
+                    continue;
+                }
+
+                string templateId = loot.TemplateId;
+                CustomItemStore.CustomItem custom;
+                if (string.IsNullOrEmpty(templateId) || !lookup.TryGetValue(templateId, out custom))
+                {
+                    continue;
+                }
+
+                Vector3 position;
+                try
+                {
+                    position = loot.transform.position;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (Vector3.Distance(mePos, position) > Policy.MaxDistance)
+                {
+                    continue;
+                }
+
+                string lootKey = string.IsNullOrEmpty(loot.ItemId) ? loot.StaticId : loot.ItemId;
+                string id = "custom:" + lootKey;
+                TargetInfo entry;
+                if (!_cache.TryGetValue(id, out entry))
+                {
+                    entry = new TargetInfo { Id = id };
+                    _cache[id] = entry;
+                }
+
+                entry.Player = null;
+                entry.Anchor = null;
+                entry.UseStaticPosition = true;
+                entry.StaticPosition = position;
+                entry.AnchorOffset = ItemAnchorOffset;
+                entry.TriangleOffset = ItemTriangleOffset;
+                entry.IsQuestItem = true;
+                entry.Kind = FactionKind.Other;
+                entry.FactionLabel = string.Empty;
+                entry.Teammate = false;
+
+                Color parsed;
+                entry.Color = EnemyPageConfig.TryParseHex(custom.Color, out parsed) ? parsed : Settings.QuestItemColor;
+                entry.Name = custom.Name;
+                BuildItemLabels(entry);
+
+                _targets.Add(entry);
+            }
+        }
+
+        /// <summary>
+        /// AllAlivePlayersList 只按"注册状态"维护：AI 死亡后仍可能留在列表里，
+        /// 这里用生命值状态兜底，避免尸体继续被标记。
+        /// </summary>
+        private bool IsPlayerDead(Player player)
+        {
+            try
+            {
+                var health = player.HealthController;
+                if (health != null && !health.IsAlive)
+                {
+                    if (!_loggedDeadSkip)
+                    {
+                        _loggedDeadSkip = true;
+                        VisionHelperPlugin.Logger?.LogInfo("[标记] 已跳过死亡玩家（AllAlivePlayersList 未及时移除）");
+                    }
+
+                    return true;
+                }
+            }
+            catch
+            {
+                // 读取失败按存活处理，避免误伤
+            }
+
+            return false;
+        }
+
+        private void RefreshEnemies(GameWorld world, Player me, Vector3 mePos)
+        {
+            string myId = SafeProfileId(me);
+
+            string myGroup = string.Empty;
+            try
+            {
+                var myProfile = me.Profile;
+                myGroup = myProfile != null ? EnemyClassifier.GroupOf(myProfile.Info) : string.Empty;
+            }
+            catch
+            {
+                myGroup = string.Empty;
+            }
+
+            Il2CppSystem.Collections.Generic.List<Player> players;
+            try
+            {
+                players = world.AllAlivePlayersList;
+            }
+            catch
+            {
+                players = null;
+            }
+
+            int count = players == null ? 0 : players.Count;
+
+            for (int i = 0; i < count; i++)
+            {
+                Player player;
+                try
+                {
+                    player = players[i];
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (player == null || player == me)
+                {
+                    continue;
+                }
+
+                // AllAlivePlayersList 只按"注册"维护：AI 死亡不一定会立刻注销，
+                // 用生命值状态兜底，避免尸体继续被标记
+                if (IsPlayerDead(player))
+                {
+                    continue;
+                }
+
+                string id = SafeProfileId(player);
+                if (id.Length == 0)
+                {
+                    try
+                    {
+                        id = "obj:" + player.GetInstanceID();
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+                }
+
+                if (myId.Length > 0 && string.Equals(id, myId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                Transform head = null;
+                try
+                {
+                    PlayerBones bones = player.PlayerBones;
+                    if (bones != null)
+                    {
+                        BifacialTransform headBone = bones.Head;
+                        if (headBone != null)
+                        {
+                            head = headBone.Original;
+                        }
+                    }
+                }
+                catch
+                {
+                    head = null;
+                }
+
+                if (head == null)
+                {
+                    continue;
+                }
+
+                ProfileInfo info = null;
+                try
+                {
+                    Profile profile = player.Profile;
+                    if (profile != null)
+                    {
+                        info = profile.Info;
+                    }
+                }
+                catch
+                {
+                    info = null;
+                }
+
+                string role = EnemyClassifier.RoleOf(info);
+                if (role.Length > 0 && Policy.IgnoreRoles.Contains(role))
+                {
+                    continue;
+                }
+
+                bool teammate = EnemyClassifier.IsTeammate(info, myGroup);
+                if (teammate && !Policy.ShowTeammates)
+                {
+                    continue;
+                }
+
+                float distance;
+                try
+                {
+                    distance = Vector3.Distance(mePos, player.Transform.position);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (distance < 0.3f || distance > Policy.MaxDistance)
+                {
+                    continue;
+                }
+
+                string label;
+                FactionKind kind = EnemyClassifier.Classify(info, out label);
+
+                // 预设里按阵营关闭显示 / 自定义颜色（BLACK DIV 单独成项）
+                string factionKey = EnemyPageConfig.KeyFor(kind, label);
+                if (!EnemyPageConfig.IsKeyVisible(factionKey))
+                {
+                    continue;
+                }
+
+                Color color = EnemyPageConfig.ColorForKey(factionKey, Settings.ColorOf(kind));
+                string name = Sanitize(EnemyClassifier.NameOf(info));
+
+                TargetInfo entry;
+                if (!_cache.TryGetValue(id, out entry))
+                {
+                    entry = new TargetInfo { Id = id };
+                    _cache[id] = entry;
+                }
+
+                entry.Player = player;
+                entry.Anchor = head;
+                entry.AnchorOffset = Vector3.zero;
+                entry.TriangleOffset = EnemyTriangleOffset;
+                entry.IsQuestItem = false;
+                entry.Kind = kind;
+                entry.Color = color;
+                entry.FactionLabel = label;
+                entry.Name = name;
+                entry.Teammate = teammate;
+
+                BuildEnemyLabels(entry, teammate);
+                _targets.Add(entry);
+            }
+        }
+
+        /// <summary>
+        /// 任务物品：直接读游戏自己的 <c>GameWorld.QuestItemsList</c>，
+        /// 这是本局地图上被视为"任务物品"的战利品集合，不需要自己解析任务条件。
+        /// </summary>
+        private void RefreshQuestItems(GameWorld world, Vector3 mePos)
+        {
+            if (!ItemPageConfig.CategoryVisible("RaidQuestItem"))
+            {
+                return;
+            }
+
+            Il2CppSystem.Collections.Generic.HashSet<LootItem> questItems = null;
+
+            try
+            {
+                questItems = world.QuestItemsList;
+            }
+            catch
+            {
+                questItems = null;
+            }
+
+            if (questItems == null)
+            {
+                return;
+            }
+
+            int seen = 0;
+
+            try
+            {
+                foreach (LootItem loot in questItems)
+                {
+                    if (loot == null)
+                    {
+                        continue;
+                    }
+
+                    Transform anchor;
+                    try
+                    {
+                        anchor = loot.transform;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (anchor == null)
+                    {
+                        continue;
+                    }
+
+                    string id = "quest:" + SafeLootId(loot);
+                    if (id.Length <= 6)
+                    {
+                        continue;
+                    }
+
+                    Vector3 itemPos;
+                    try
+                    {
+                        itemPos = anchor.position + ItemAnchorOffset;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    float distance;
+                    try
+                    {
+                        distance = Vector3.Distance(mePos, itemPos);
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (distance > Policy.MaxDistance)
+                    {
+                        continue;
+                    }
+
+                    string name = SafeItemName(loot);
+                    seen++;
+
+                    TargetInfo entry;
+                    if (!_cache.TryGetValue(id, out entry))
+                    {
+                        entry = new TargetInfo { Id = id };
+                        _cache[id] = entry;
+                    }
+
+                    bool nameChanged = !string.Equals(entry.Name, name, StringComparison.Ordinal);
+                    entry.Player = null;
+                    entry.Anchor = anchor;
+                    entry.AnchorOffset = ItemAnchorOffset;
+                    entry.TriangleOffset = ItemTriangleOffset;
+                    entry.IsQuestItem = true;
+                    entry.Kind = FactionKind.Other;
+                    entry.Color = ItemPageConfig.CategoryColor("RaidQuestItem", Settings.QuestItemColor);
+                    entry.FactionLabel = string.Empty;
+                    entry.Name = name;
+                    entry.Teammate = false;
+
+                    if (nameChanged || string.IsNullOrEmpty(entry.Rich))
+                    {
+                        BuildItemLabels(entry);
+                    }
+
+                    _targets.Add(entry);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!_loggedQuestScan)
+                {
+                    _loggedQuestScan = true;
+                    VisionHelperPlugin.Logger?.LogWarning(
+                        $"{Tag} 任务物品遍历异常（后续不再重复）：{ex.Message}");
+                }
+            }
+
+            if (!_loggedQuestScan)
+            {
+                _loggedQuestScan = true;
+                VisionHelperPlugin.Logger?.LogInfo(
+                    $"{Tag} 任务物品标记已启用，本次扫描范围内 {seen} 个（上限 {Policy.MaxDistance:0}m）。");
+            }
+        }
+
+        private static string SafeLootId(LootItem loot)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(loot.ItemId))
+                {
+                    return loot.ItemId;
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            try
+            {
+                if (!string.IsNullOrEmpty(loot.StaticId))
+                {
+                    return loot.StaticId;
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            try
+            {
+                return loot.GetInstanceID().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private static string SafeItemName(LootItem loot)
+        {
+            try
+            {
+                var item = loot.Item;
+                if (item != null)
+                {
+                    string name = EFT.LocalizationExtensions.LocalizedShortName(item);
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        return Sanitize(name);
+                    }
+                }
+            }
+            catch
+            {
+                // 退回 loot.Name
+            }
+
+            try
+            {
+                string fallback = loot.Name;
+                if (!string.IsNullOrEmpty(fallback))
+                {
+                    return Sanitize(fallback);
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            return "任务物品";
+        }
+
+        private static string Sanitize(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            // Unity 富文本没有转义语法，尖括号会破坏 <color> 标签，直接剔除
+            if (text.IndexOf('<') >= 0 || text.IndexOf('>') >= 0)
+            {
+                return text.Replace("<", string.Empty).Replace(">", string.Empty);
+            }
+
+            return text;
+        }
+
+        internal static void BuildEnemyLabels(TargetInfo target, bool teammate)
+        {
+            bool showFaction = Settings.ShowFaction != null && Settings.ShowFaction.Value;
+            bool showName = Settings.ShowName != null && Settings.ShowName.Value;
+
+            var rich = new StringBuilder(96);
+            var plain = new StringBuilder(48);
+
+            if (teammate)
+            {
+                rich.Append("<color=").Append(Textures.ToHex(Settings.TeammateColor)).Append(">[队友] </color>");
+                plain.Append("[队友] ");
+            }
+
+            if (showFaction)
+            {
+                rich.Append("<color=").Append(Textures.ToHex(target.Color)).Append('>')
+                    .Append(target.FactionLabel).Append("</color>");
+                plain.Append(target.FactionLabel);
+            }
+
+            if (showName && !string.IsNullOrEmpty(target.Name))
+            {
+                if (plain.Length > 0)
+                {
+                    rich.Append(' ');
+                    plain.Append(' ');
+                }
+
+                rich.Append("<color=").Append(Textures.ToHex(Settings.NameColor)).Append('>')
+                    .Append(target.Name).Append("</color>");
+                plain.Append(target.Name);
+            }
+
+            target.ClearSegments();
+            if (teammate)
+            {
+                target.AddSegment("[队友]", Settings.TeammateColor);
+            }
+
+            if (showFaction)
+            {
+                target.AddSegment(target.FactionLabel, target.Color);
+            }
+
+            if (showName && !string.IsNullOrEmpty(target.Name))
+            {
+                target.AddSegment(target.Name, Settings.NameColor);
+            }
+
+            target.SetLabels(rich.ToString(), plain.ToString());
+        }
+
+        internal static void BuildItemLabels(TargetInfo target)
+        {
+            string name = string.IsNullOrEmpty(target.Name) ? "任务物品" : target.Name;
+
+            // 任务物品没有阵营，只有名字（颜色取物品类别配色）
+            Color color = target.Color;
+            string rich = "<color=" + Textures.ToHex(color) + ">" + name + "</color>";
+            target.ClearSegments();
+            target.AddSegment(name, color);
+            target.SetLabels(rich, name);
+        }
+
+        private static void BuildLocationLabels(TargetInfo target)
+        {
+            string name = string.IsNullOrEmpty(target.Name)
+                ? (target.Location == LocationKind.Extract ? "撤离点"
+                    : target.Location == LocationKind.Transit ? "转移点"
+                    : target.Location == LocationKind.Waypoint ? "路径点" : "任务地点")
+                : target.Name;
+
+            Color color = target.Color;
+            string rich = "<color=" + Textures.ToHex(color) + ">" + name + "</color>";
+            target.ClearSegments();
+            target.AddSegment(name, color);
+            target.SetLabels(rich, name);
+        }
+
+        private static string SafeProfileId(Player player)
+        {
+            try
+            {
+                string id = player.ProfileId;
+                return id ?? string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        // ------------------------------------------------------------------ 视线
+
+        private void RefreshVisibility(GameWorld world, Camera cam)
+        {
+            if (_targets.Count == 0)
+            {
+                return;
+            }
+
+            Vector3 camPos;
+            try
+            {
+                camPos = cam.transform.position;
+            }
+            catch
+            {
+                return;
+            }
+
+            int confirm = Settings.ConfirmReads != null ? Settings.ConfirmReads.Value : 2;
+            confirm = Mathf.Clamp(confirm, 1, 10);
+
+            for (int i = 0; i < _targets.Count; i++)
+            {
+                TargetInfo target = _targets[i];
+
+                // 分类别判断：敌人 / 任务物品 / 任务地点各有独立的"无条件显示"开关
+                bool ignore = target.IsQuestLocation
+                    ? Policy.IgnoreQuestLocationOcclusion
+                    : target.IsQuestItem ? Policy.IgnoreQuestOcclusion : Policy.IgnoreOcclusion;
+                if (ignore)
+                {
+                    _visible[target.Id] = true;
+                    _pending[target.Id] = 0;
+                    continue;
+                }
+
+                bool raw;
+                try
+                {
+                    if (target.IsQuestItem || target.IsQuestLocation)
+                    {
+                        Vector3 point = target.UseStaticPosition
+                            ? target.StaticPosition + target.AnchorOffset
+                            : target.Anchor.position + target.AnchorOffset;
+                        raw = Occlusion.HasLineOfSight(camPos, point);
+                    }
+                    else
+                    {
+                        raw = Occlusion.HasLineOfSight(camPos, target.Player);
+                    }
+                }
+                catch
+                {
+                    raw = true;
+                }
+
+                bool previous;
+                if (!_visible.TryGetValue(target.Id, out previous))
+                {
+                    // 新出现的目标默认按"可见"处理：进图第一帧不会整片消失
+                    _visible[target.Id] = raw;
+                    _pending[target.Id] = 0;
+                    continue;
+                }
+
+                if (raw == previous)
+                {
+                    _pending[target.Id] = 0;
+                    continue;
+                }
+
+                int streak;
+                _pending.TryGetValue(target.Id, out streak);
+                streak++;
+
+                if (streak >= confirm)
+                {
+                    _visible[target.Id] = raw;
+                    _pending[target.Id] = 0;
+                }
+                else
+                {
+                    _pending[target.Id] = streak;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ 绘制
+
+        private void OnGUI()
+        {
+            try
+            {
+                if (!Settings.Bound)
+                {
+                    return;
+                }
+
+                // OnGUI 每帧会被调用多次（Layout / Repaint / 事件），只在重绘阶段绘制
+                if (Event.current == null || Event.current.type != EventType.Repaint)
+                {
+                    return;
+                }
+
+                if (!IsMarkerOn())
+                {
+                    return;
+                }
+
+                EnsureState();
+
+                Textures.Ensure();
+                if (Textures.NameStyle == null)
+                {
+                    return;
+                }
+
+                Matrix4x4 oldMatrix = GUI.matrix;
+                Color oldColor = GUI.color;
+
+                try
+                {
+                    GUI.matrix = Matrix4x4.identity;
+
+                    // 刷新状态 HUD：只在战局内显示，且不受目标数量影响
+                    GameWorld hudWorld = GameState.World();
+                    if (hudWorld != null && GameState.IsRaidLike(hudWorld))
+                    {
+                        DrawRefreshHud();
+                    }
+
+                    if (_targets.Count == 0)
+                    {
+                        return;
+                    }
+
+                    Camera cam = CameraResolver.Resolve();
+                    if (cam == null)
+                    {
+                        return;
+                    }
+
+                    GameWorld world = GameState.World();
+                    if (world == null)
+                    {
+                        return;
+                    }
+
+                    Player me;
+                    try
+                    {
+                        me = world.MainPlayer;
+                    }
+                    catch
+                    {
+                        me = null;
+                    }
+
+                    if (me == null)
+                    {
+                        return;
+                    }
+
+                    Vector3 mePos;
+                    try
+                    {
+                        mePos = me.Transform.position;
+                    }
+                    catch
+                    {
+                        return;
+                    }
+
+                    DrawMarkers(cam, mePos);
+                }
+                finally
+                {
+                    GUI.color = oldColor;
+                    GUI.matrix = oldMatrix;
+                }
+            }
+            catch (Exception ex)
+            {
+                LogErrorThrottled("OnGUI", ex);
+            }
+        }
+
+        /// <summary>
+        /// 刷新节拍：始终（持续显示）/ 周期（按周期重置显示并渐隐）/ 从不（仅热键刷新）。
+        /// </summary>
+        private void UpdateRefreshCycle()
+        {
+            EnemyPageConfig config = EnemyPageConfig.Current;
+            if (config == null)
+            {
+                _refreshAlpha = 1f;
+                return;
+            }
+
+            float now = Time.unscaledTime;
+            float period = Mathf.Clamp(config.RefreshSeconds, 1f, 100f);
+            string mode = EnemyPageConfig.NormalizeMode(config.RefreshMode);
+
+            // 刚绑定完的 0.4s 内不响应热键，避免"设置时按下的那次键"被当成触发
+            bool suppressHotkeys = Time.unscaledTime - EnemyPageConfig.LastBindAt < 0.4f;
+
+            KeyCode enemyKey = EnemyPageConfig.ParseKey(config.EnemyHotkey);
+            if (!suppressHotkeys && enemyKey != KeyCode.None && Settings.EnemyMarkersEnabled != null
+                && Input.GetKeyDown(enemyKey))
+            {
+                Settings.EnemyMarkersEnabled.Value = !Settings.EnemyMarkersEnabled.Value;
+            }
+
+            _currentMode = mode;
+
+            if (mode == "始终")
+            {
+                _lastRefreshMode = mode;
+                _refreshAlpha = 1f;
+                return;
+            }
+
+            if (!string.Equals(_lastRefreshMode, mode, StringComparison.Ordinal))
+            {
+                _lastRefreshMode = mode;
+                _refreshAt = now;
+                _refreshActivated = mode == "周期";
+                _tickPending = mode == "周期";
+            }
+
+            KeyCode refreshKey = EnemyPageConfig.ParseKey(config.RefreshHotkey);
+
+            if (!suppressHotkeys && refreshKey != KeyCode.None && Input.GetKeyDown(refreshKey))
+            {
+                _refreshAt = now;
+                _refreshActivated = true;
+                _tickPending = true;
+                _enemyTickAt = now;
+                _enemyManualAt = now;
+                VisionHelperPlugin.Logger?.LogInfo("[标记] 强制刷新：" + refreshKey);
+            }
+
+            if (_refreshAt < 0f)
+            {
+                _refreshAt = now;
+            }
+
+            if (mode == "周期")
+            {
+                _refreshActivated = true;
+                if (now - _refreshAt >= period)
+                {
+                    _refreshAt = now;
+                    _tickPending = true;
+                    _enemyTickAt = now;
+                }
+            }
+
+            if (!_refreshActivated)
+            {
+                _refreshAlpha = 0f;
+                return;
+            }
+
+            float fade = EnemyPageConfig.FadeSeconds(config);
+            _refreshAlpha = fade > 0f ? Mathf.Clamp01(1f - (now - _refreshAt) / fade) : 1f;
+        }
+
+        /// <summary>在刷新节拍上冻结所有目标的世界坐标（周期/从不模式）。</summary>
+        private void SnapshotFrozenTargets(bool onlyItems)
+        {
+            for (int i = 0; i < _targets.Count; i++)
+            {
+                TargetInfo target = _targets[i];
+
+                if (onlyItems)
+                {
+                    if (!target.IsQuestItem)
+                    {
+                        continue;
+                    }
+                }
+                else if (target.IsQuestItem || target.IsQuestLocation)
+                {
+                    continue;
+                }
+
+                if (target.UseStaticPosition)
+                {
+                    target.FrozenExact = target.StaticPosition + target.AnchorOffset;
+                    target.HasFrozen = true;
+                    target.FrozenVisible = true;
+                    continue;
+                }
+
+                if (target.Anchor == null)
+                {
+                    target.HasFrozen = false;
+                    continue;
+                }
+
+                try
+                {
+                    target.FrozenExact = target.Anchor.position + target.AnchorOffset;
+                    target.HasFrozen = true;
+
+                    bool visible;
+                    target.FrozenVisible = !_visible.TryGetValue(target.Id, out visible) || visible;
+                }
+                catch
+                {
+                    target.HasFrozen = false;
+                }
+            }
+        }
+
+        /// <summary>物品标记的刷新节拍（与敌人页独立）。</summary>
+        private void UpdateItemRefreshCycle()
+        {
+            ItemPageConfig config = ItemPageConfig.Current;
+            if (config == null)
+            {
+                _itemRefreshAlpha = 1f;
+                return;
+            }
+
+            float now = Time.unscaledTime;
+            float period = Mathf.Clamp(config.RefreshSeconds, 1f, 100f);
+            string mode = EnemyPageConfig.NormalizeMode(config.RefreshMode);
+            _itemMode = mode;
+
+            bool suppress = Time.unscaledTime - EnemyPageConfig.LastBindAt < 0.4f;
+
+            KeyCode itemKey = EnemyPageConfig.ParseKey(config.ItemHotkey);
+            if (!suppress && itemKey != KeyCode.None && Settings.QuestItemMarkers != null
+                && Input.GetKeyDown(itemKey))
+            {
+                Settings.QuestItemMarkers.Value = !Settings.QuestItemMarkers.Value;
+            }
+
+            KeyCode refreshKey = EnemyPageConfig.ParseKey(config.RefreshHotkey);
+
+            if (!suppress && refreshKey != KeyCode.None && Input.GetKeyDown(refreshKey))
+            {
+                _itemRefreshAt = now;
+                _itemActivated = true;
+                _itemTickPending = true;
+                _itemTickAt = now;
+                _itemManualAt = now;
+                VisionHelperPlugin.Logger?.LogInfo("[标记] 物品强制刷新：" + refreshKey);
+            }
+
+            if (mode == "始终")
+            {
+                _itemLastMode = mode;
+                _itemRefreshAlpha = 1f;
+                return;
+            }
+
+            if (!string.Equals(_itemLastMode, mode, StringComparison.Ordinal))
+            {
+                _itemLastMode = mode;
+                _itemRefreshAt = now;
+                _itemActivated = mode == "周期";
+                _itemTickPending = mode == "周期";
+            }
+
+            if (_itemRefreshAt < 0f)
+            {
+                _itemRefreshAt = now;
+            }
+
+            if (mode == "周期")
+            {
+                _itemActivated = true;
+                if (now - _itemRefreshAt >= period)
+                {
+                    _itemRefreshAt = now;
+                    _itemTickPending = true;
+                    _itemTickAt = now;
+                }
+            }
+
+            if (!_itemActivated)
+            {
+                _itemRefreshAlpha = 0f;
+                return;
+            }
+
+            float fade = EnemyPageConfig.FadeSeconds(config.RefreshMode, config.Fade, config.RefreshSeconds);
+            _itemRefreshAlpha = fade > 0f ? Mathf.Clamp01(1f - (now - _itemRefreshAt) / fade) : 1f;
+        }
+
+        /// <summary>地点标记的刷新节拍（策略 / 热键 / 周期 / 渐隐），与敌人、物品同一套语义。</summary>
+        private void UpdateLocationRefreshCycle()
+        {
+            if (Settings.LocationMarkersEnabled == null || !Settings.LocationMarkersEnabled.Value)
+            {
+                _locRefreshAlpha = 1f;
+                return;
+            }
+
+            PlacePageConfig config = PlacePageConfig.Current;
+            string mode = EnemyPageConfig.NormalizeMode(config.RefreshMode);
+            _locMode = mode;
+
+            float now = Time.unscaledTime;
+            float period = config.EffectivePeriod;
+
+            KeyCode refreshKey = EnemyPageConfig.ParseKey(config.RefreshHotkey);
+            if (refreshKey != KeyCode.None
+                && Time.unscaledTime - EnemyPageConfig.LastBindAt > 0.4f
+                && Input.GetKeyDown(refreshKey))
+            {
+                _locRefreshAt = now;
+                _locActivated = true;
+                VisionHelperPlugin.Logger?.LogInfo("[标记] 地点强制刷新：" + refreshKey);
+            }
+
+            if (mode == "始终")
+            {
+                _locLastMode = mode;
+                _locRefreshAlpha = 1f;
+                return;
+            }
+
+            if (!string.Equals(_locLastMode, mode, StringComparison.Ordinal))
+            {
+                _locLastMode = mode;
+                _locRefreshAt = now;
+                _locActivated = mode == "周期";
+            }
+
+            if (_locRefreshAt < 0f)
+            {
+                _locRefreshAt = now;
+            }
+
+            if (mode == "周期")
+            {
+                _locActivated = true;
+                if (now - _locRefreshAt >= period)
+                {
+                    _locRefreshAt = now;
+                }
+            }
+
+            if (!_locActivated)
+            {
+                _locRefreshAlpha = 0f;
+                return;
+            }
+
+            float fade = EnemyPageConfig.FadeSeconds(config.RefreshMode, config.Fade, config.RefreshSeconds);
+            _locRefreshAlpha = fade > 0f ? Mathf.Clamp01(1f - (now - _locRefreshAt) / fade) : 1f;
+        }
+
+        private void DrawMarkers(Camera cam, Vector3 mePos)
+        {            float screenW = Screen.width;
+            float screenH = Screen.height;
+
+            float size = Mathf.Clamp(Settings.MarkerSize != null ? Settings.MarkerSize.Value : 18f, 6f, 48f);
+            float baseOpacity = Mathf.Clamp01(Settings.Opacity != null ? Settings.Opacity.Value : 1f);
+            float pointRadius = Mathf.Clamp(Settings.MarkerPointSize != null ? Settings.MarkerPointSize.Value : 6f, 2f, 48f);
+            bool glyphStyle = IsGlyphStyle();
+            bool showPoint = Settings.ShowMarkerPoint != null && Settings.ShowMarkerPoint.Value;
+
+            // 周期/从不：位置只取刷新那一刻的快照，不随目标移动（敌人 / 物品各自独立）
+            bool enemyFreeze = _currentMode != "始终";
+            bool itemFreeze = _itemMode != "始终";
+
+            if (_tickPending)
+            {
+                SnapshotFrozenTargets(false);
+                _tickPending = false;
+            }
+
+            if (_itemTickPending)
+            {
+                SnapshotFrozenTargets(true);
+                _itemTickPending = false;
+            }
+
+            int shown = 0;
+            int shownEnemies = 0;
+            int shownItems = 0;
+            int shownLocations = 0;
+
+            for (int i = 0; i < _targets.Count; i++)
+            {
+                TargetInfo target = _targets[i];
+
+                bool freeze = target.IsQuestItem
+                    ? itemFreeze
+                    : (!target.IsQuestLocation && enemyFreeze);
+
+                float refreshAlpha = target.IsQuestItem
+                    ? _itemRefreshAlpha
+                    : (target.IsQuestLocation ? _locRefreshAlpha : _refreshAlpha);
+
+                if (refreshAlpha <= 0.001f)
+                {
+                    continue;
+                }
+
+                float opacity = baseOpacity * refreshAlpha;
+
+                Vector3 exact;
+
+                if (freeze)
+                {
+                    if (!target.HasFrozen)
+                    {
+                        continue;
+                    }
+
+                    exact = target.FrozenExact;
+                }
+                else if (target.UseStaticPosition)
+                {
+                    exact = target.StaticPosition + target.AnchorOffset;
+                }
+                else
+                {
+                    Transform anchor = target.Anchor;
+                    if (anchor == null)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        exact = anchor.position + target.AnchorOffset;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+                }
+
+                bool requireLos = target.IsQuestLocation
+                ? Policy.RequireQuestLocationLineOfSight
+                : target.IsQuestItem ? Policy.RequireQuestLineOfSight : Policy.RequireLineOfSight;
+
+                if (requireLos)
+                {
+                    if (freeze)
+                    {
+                        if (!target.FrozenVisible)
+                        {
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        bool visible;
+                        if (_visible.TryGetValue(target.Id, out visible) && !visible)
+                        {
+                            continue;
+                        }
+                    }
+                }
+
+                float distance;
+                try
+                {
+                    distance = Vector3.Distance(mePos, exact);
+                }
+                catch
+                {
+                    distance = 0f;
+                }
+
+                // 具体标记点：敌人头部 / 物品位置
+                if (showPoint)
+                {
+                    float px;
+                    float py;
+                    if (CameraResolver.TryProject(cam, exact, out px, out py)
+                        && px >= -40f && px <= screenW + 40f && py >= -40f && py <= screenH + 40f)
+                    {
+                        DrawPoint(px, py, pointRadius, target.Color, opacity);
+                    }
+                }
+
+                // 三角锚点：精确点再往上抬一点，尖端指向标记点
+                Vector3 trianglePos = exact + new Vector3(0f, target.TriangleOffset, 0f);
+
+                float sx;
+                float sy;
+                if (!CameraResolver.TryProject(cam, trianglePos, out sx, out sy))
+                {
+                    continue;
+                }
+
+                // 视口外留 60px 余量，避免刚出屏时标记在边缘"贴住"
+                if (sx < -60f || sx > screenW + 60f || sy < -60f || sy > screenH + 60f)
+                {
+                    continue;
+                }
+
+                // 阵营/名称/配色可能随时被改，绘制前重建标签，保证即时生效
+                if (target.Location != LocationKind.None)
+                {
+                    BuildLocationLabels(target);
+                }
+                else if (!target.IsQuestItem)
+                {
+                    BuildEnemyLabels(target, target.Teammate);
+                }
+
+                DrawOne(target, sx, sy, size, opacity, glyphStyle, distance);
+                shown++;
+
+                if (target.IsQuestLocation)
+                {
+                    shownLocations++;
+                }
+                else if (target.IsQuestItem)
+                {
+                    shownItems++;
+                }
+                else
+                {
+                    shownEnemies++;
+                }
+            }
+
+            if (!_loggedFirstDraw && shown > 0)
+            {
+                _loggedFirstDraw = true;
+                VisionHelperPlugin.Logger?.LogInfo(
+                    $"{Tag} 首个标记已绘制：画布={screenW}x{screenH} 目标数={_targets.Count} " +
+                    $"敌人={shownEnemies} 任务物品={shownItems} 策略={Policy.Source}");
+            }
+
+            if (Settings.DebugHud != null && Settings.DebugHud.Value)
+            {
+                DrawDebugHud(shown, shownEnemies, shownItems, shownLocations);
+            }
+        }
+
+        /// <summary>小圆点：黑色描边 + 目标色本体。radius 为半径（像素）。</summary>
+        private static void DrawPoint(float sx, float sy, float radius, Color color, float opacity)
+        {
+            if (Textures.Dot == null)
+            {
+                return;
+            }
+
+            float diameter = radius * 2f;
+            float half = radius;
+
+            Color old = GUI.color;
+
+            GUI.color = new Color(0f, 0f, 0f, 0.7f * opacity);
+            GUI.DrawTexture(new Rect(sx - half - 1.5f, sy - half - 1.5f, diameter + 3f, diameter + 3f), Textures.Dot);
+
+            GUI.color = new Color(color.r, color.g, color.b, opacity);
+            GUI.DrawTexture(new Rect(sx - half, sy - half, diameter, diameter), Textures.Dot);
+
+            GUI.color = old;
+        }
+
+        private void DrawOne(
+            TargetInfo target,
+            float sx,
+            float sy,
+            float size,
+            float opacity,
+            bool glyphStyle,
+            float distance)
+        {
+            MarkerPainter.DrawMarker(target, sx, sy, size, opacity, glyphStyle, distance);
+        }
+        private static void DrawLabel(
+            Rect rect,
+            string richText,
+            string plainText,
+            GUIStyle style,
+            GUIStyle shadowStyle,
+            Color color,
+            float opacity)
+        {
+            // 每帧从配置取色：这样在 F1 面板里改颜色能立即生效，不必重建样式
+            style.normal.textColor = new Color(color.r, color.g, color.b, opacity);
+
+            if (shadowStyle != null)
+            {
+                shadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.85f * opacity);
+                GUI.Label(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), plainText, shadowStyle);
+            }
+
+            GUI.Label(rect, richText, style);
+        }
+
+        private static void DrawBackdrop(Rect rect, string plainText, GUIStyle style, float opacity)
+        {
+            if (Textures.White == null || string.IsNullOrEmpty(plainText))
+            {
+                return;
+            }
+
+            Vector2 size = style.CalcSize(new GUIContent(plainText));
+            var box = new Rect(
+                rect.center.x - size.x * 0.5f - 4f,
+                rect.y + (rect.height - size.y) * 0.5f - 2f,
+                size.x + 8f,
+                size.y + 4f);
+
+            Color old = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.45f * opacity);
+            GUI.DrawTexture(box, Textures.White);
+            GUI.color = old;
+        }
+
+        private bool IsGlyphStyle()
+        {
+            try
+            {
+                string value = Settings.MarkerStyle != null ? Settings.MarkerStyle.Value : null;
+                return value != null && value.Trim().Equals("Glyph", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // ------------------------------------------------------------------ 刷新跟踪 HUD
+
+        /// <summary>手动刷新时图标/颜色的过渡时长。</summary>
+        private const float HudManualFlash = 1.1f;
+
+        /// <summary>自动刷新后倒计时由绿转白的时长。</summary>
+        private const float HudTickFlash = 1.2f;
+
+        private static readonly Color HudGreen = new Color(0.46f, 0.78f, 0.12f);
+        private static readonly Color HudOrange = new Color(1f, 0.62f, 0.18f);
+        private static readonly Color HudRed = new Color(1f, 0.32f, 0.32f);
+
+        private static GUIStyle _trackStyle;
+        private static GUIStyle _trackShadowStyle;
+
+        private static void EnsureHudStyles()
+        {
+            if (_trackStyle != null)
+            {
+                return;
+            }
+
+            GUIStyle basis = GUI.skin != null ? GUI.skin.label : new GUIStyle();
+
+            _trackStyle = new GUIStyle(basis)
+            {
+                fontSize = 16,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleRight,
+                richText = false,
+                clipping = TextClipping.Overflow
+            };
+
+            _trackShadowStyle = new GUIStyle(_trackStyle);
+
+            if (Textures.UiFont != null)
+            {
+                _trackStyle.font = Textures.UiFont;
+                _trackShadowStyle.font = Textures.UiFont;
+            }
+        }
+
+        /// <summary>右下角刷新状态：敌人一行、物品一行；未开启跟踪的那一侧显示红色 ✗。</summary>
+        private void DrawRefreshHud()
+        {
+            bool enemyOn = Settings.EnemyMarkersEnabled != null && Settings.EnemyMarkersEnabled.Value;
+            bool itemOn = Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value;
+
+            if (!enemyOn && !itemOn)
+            {
+                return;
+            }
+
+            EnsureHudStyles();
+
+            const float rowH = 30f;
+            const float rowGap = 5f;
+
+            float right = Screen.width - 28f;
+            float bottom = Screen.height - 26f;
+
+            int index = 0;
+
+            if (itemOn)
+            {
+                ItemPageConfig config = ItemPageConfig.Current;
+                DrawHudRow(right, bottom - rowH * (index + 1) - rowGap * index, rowH, "box.png",
+                    config.TrackRefresh, EnemyPageConfig.NormalizeMode(config.RefreshMode),
+                    Mathf.Clamp(config.RefreshSeconds, 1f, 100f), _itemRefreshAt, _itemTickAt, _itemManualAt);
+                index++;
+            }
+
+            if (enemyOn)
+            {
+                EnemyPageConfig config = EnemyPageConfig.Current;
+                DrawHudRow(right, bottom - rowH * (index + 1) - rowGap * index, rowH, "person.png",
+                    config.TrackRefresh, EnemyPageConfig.NormalizeMode(config.RefreshMode),
+                    Mathf.Clamp(config.RefreshSeconds, 1f, 100f), _refreshAt, _enemyTickAt, _enemyManualAt);
+            }
+        }
+
+        private void DrawHudRow(float right, float top, float rowH, string moduleIcon, bool tracked,
+            string mode, float period, float cycleAt, float tickAt, float manualAt)
+        {
+            Texture2D statusIcon;
+            string statusText;
+            Color color;
+            ResolveHudStatus(tracked, mode, period, cycleAt, tickAt, manualAt,
+                out statusIcon, out statusText, out color);
+
+            float iconSize = rowH - 6f;
+            float slot = 50f;
+            float gap = 8f;
+
+            float slotX = right - slot;
+            float iconX = slotX - gap - iconSize;
+            float iconY = top + (rowH - iconSize) * 0.5f;
+
+            GUI.color = new Color(1f, 1f, 1f, tracked ? 0.95f : 0.55f);
+            Texture2D module = UiTextures.FromResource(moduleIcon);
+            if (module != null)
+            {
+                GUI.DrawTexture(new Rect(iconX, iconY, iconSize, iconSize), module);
+            }
+
+            GUI.color = color;
+
+            if (statusIcon != null)
+            {
+                // 右对齐到状态列右边缘，保证两行图标在同一竖线上
+                GUI.DrawTexture(new Rect(right - iconSize, iconY, iconSize, iconSize), statusIcon);
+            }
+            else if (!string.IsNullOrEmpty(statusText))
+            {
+                _trackShadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.6f);
+                GUI.Label(new Rect(slotX + 1f, top + 1f, slot, rowH), statusText, _trackShadowStyle);
+
+                _trackStyle.normal.textColor = color;
+                GUI.Label(new Rect(slotX, top, slot, rowH), statusText, _trackStyle);
+            }
+
+            GUI.color = Color.white;
+        }
+
+        private static void ResolveHudStatus(bool tracked, string mode, float period, float cycleAt,
+            float tickAt, float manualAt, out Texture2D icon, out string text, out Color color)
+        {
+            float now = Time.unscaledTime;
+            icon = null;
+            text = null;
+
+            if (!tracked)
+            {
+                icon = UiTextures.FromResource("refresh-off.png");
+                color = HudRed;
+                return;
+            }
+
+            float manual = Mathf.Clamp01((now - manualAt) / HudManualFlash);
+
+            if (mode == "始终")
+            {
+                icon = UiTextures.FromResource("refresh-manual.png");
+                color = HudGreen;
+                return;
+            }
+
+            if (mode == "从不")
+            {
+                icon = UiTextures.FromResource("refresh-blocked.png");
+                color = HudOrange;
+
+                if (manual < 1f)
+                {
+                    icon = UiTextures.FromResource("refresh-manual.png");
+                    color = Color.Lerp(HudGreen, HudOrange, manual);
+                }
+
+                return;
+            }
+
+            // 周期：手动刷新期间显示刷新图标，之后回落到倒计时
+            if (manual < 1f)
+            {
+                icon = UiTextures.FromResource("refresh-manual.png");
+                color = Color.Lerp(HudGreen, Color.white, manual);
+                return;
+            }
+
+            float remain = cycleAt < 0f ? period : Mathf.Clamp(period - (now - cycleAt), 0f, period);
+            text = remain.ToString("0.0") + "s";
+            color = Color.Lerp(HudGreen, Color.white, Mathf.Clamp01((now - tickAt) / HudTickFlash));
+        }
+
+        private void DrawDebugHud(int shown, int enemies, int items, int locations)
+        {
+            if (_hudStyle == null)
+            {
+                _hudStyle = new GUIStyle(GUI.skin != null ? GUI.skin.label : new GUIStyle())
+                {
+                    fontSize = 13,
+                    fontStyle = FontStyle.Bold
+                };
+                _hudStyle.normal.textColor = new Color(0.45f, 1f, 0.45f);
+            }
+
+            int hidden = 0;
+            for (int i = 0; i < _targets.Count; i++)
+            {
+                bool vis;
+                if (_visible.TryGetValue(_targets[i].Id, out vis) && !vis)
+                {
+                    hidden++;
+                }
+            }
+
+            GUI.Label(
+                new Rect(10f, 10f, 900f, 24f),
+                $"{Tag} 候选={_targets.Count} 绘制={shown}（敌 {enemies} / 物 {items} / 地点 {locations}） 遮挡={hidden} " +
+                $"上限={Policy.MaxDistance:0}m 无条件(敌)={Policy.IgnoreOcclusion} " +
+                $"无条件(物)={Policy.IgnoreQuestOcclusion} 标记点={Settings.ShowMarkerPoint?.Value}",
+                _hudStyle);
+        }
+
+        // ------------------------------------------------------------------ 日志
+
+        private static void LogErrorThrottled(string where, Exception ex)
+        {
+            float now = Time.unscaledTime;
+            if (now - _lastErrorAt < 5f)
+            {
+                return;
+            }
+
+            _lastErrorAt = now;
+            VisionHelperPlugin.Logger?.LogError($"{Tag} {where} 异常（同类异常 5 秒内不再重复）：{ex}");
+        }
+    }
+}

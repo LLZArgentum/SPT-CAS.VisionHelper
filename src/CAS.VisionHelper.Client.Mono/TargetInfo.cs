@@ -1,0 +1,92 @@
+using System.Collections.Generic;
+using EFT;
+using UnityEngine;
+
+namespace CAS.VisionHelper.Client
+{
+    /// <summary>
+    /// 一个待绘制的条目：敌人或任务物品。
+    ///
+    /// 两条绘制路径共用这份数据：
+    ///   · 三角标记：锚点再往上抬 <see cref="TriangleOffset"/>；
+    ///   · 标记点：直接画在 Anchor + <see cref="AnchorOffset"/> 处（敌人=头部，物品=物品位置）。
+    /// </summary>
+    internal sealed class TargetInfo
+    {
+        internal string Id;
+
+        /// <summary>敌人对应的 Player；任务物品为 null。</summary>
+        internal Player Player;
+
+        /// <summary>位置来源：敌人的头部骨骼 / 任务物品的 Transform。</summary>
+        internal Transform Anchor;
+
+        /// <summary>精确标记点相对 Anchor 的偏移（敌人通常是 0，物品略微抬高）。</summary>
+        internal Vector3 AnchorOffset;
+
+        /// <summary>三角锚点相对精确点的额外抬高量。</summary>
+        internal float TriangleOffset = 0.34f;
+
+        /// <summary>是否为任务物品。</summary>
+        internal bool IsQuestItem;
+
+        /// <summary>是否为"进行中任务的地点"。</summary>
+        internal bool IsQuestLocation;
+
+        internal FactionKind Kind;
+        internal Color Color;
+        internal string FactionLabel;
+        internal string Name;
+        internal bool Teammate;
+
+        /// <summary>自定义物品：没有 Transform，直接用世界坐标静态定位。</summary>
+        internal bool UseStaticPosition;
+        internal Vector3 StaticPosition;
+
+        /// <summary>刷新节拍时的世界坐标快照（周期/从不模式下使用，避免标记跟着目标跑）。</summary>
+        internal Vector3 FrozenExact;
+        internal bool HasFrozen;
+        internal bool FrozenVisible = true;
+
+        /// <summary>富文本标签（含颜色标签），用于正式绘制。</summary>
+        internal string Rich = string.Empty;
+
+        /// <summary>去掉富文本标签的同一段文字，用于黑色描边/阴影。</summary>
+        internal string Plain = string.Empty;
+
+        /// <summary>按颜色拆分的标签段（不用富文本 color 标签，保证透明度能整体淡出）。</summary>
+        internal struct LabelSegment
+        {
+            internal string Text;
+            internal Color Color;
+        }
+
+        internal readonly List<LabelSegment> Segments = new List<LabelSegment>(4);
+
+        internal void ClearSegments()
+        {
+            Segments.Clear();
+        }
+
+        internal void AddSegment(string text, Color color)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            if (Segments.Count > 0)
+            {
+                text = " " + text;
+            }
+
+            Segments.Add(new LabelSegment { Text = text, Color = color });
+        }
+
+        internal void SetLabels(string rich, string plain)
+        {
+            Rich = rich ?? string.Empty;
+            Plain = plain ?? string.Empty;
+        }
+    }
+}

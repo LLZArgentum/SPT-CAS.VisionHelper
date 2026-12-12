@@ -1,0 +1,117 @@
+# CAS 视觉辅助 (CAS VisionHelper)
+
+面向 **SP-Tushonka 5.0.0** 的纯客户端视觉辅助模组，使用 BepInEx 6（IL2CPP / .NET 10）加载。
+所有标记都绘制在屏幕叠加层上，不改动游戏资源与服务端数据。
+
+- 插件 GUID：`com.cas.visionhelper`
+- 版本：`0.4.0`
+- 作者：CansolAqr_
+- 目标客户端：SP-Tushonka 5.0.0（1.3.5.1.48982）
+
+> English: A client-side HUD marker mod for SPT 5.0.0 (BepInEx 6 / IL2CPP). It draws on-screen
+> markers for enemies, quest items and locations (quest zones, exfils, transits, waypoints),
+> with configurable colors, distance limits, occlusion culling and refresh rules.
+
+---
+
+## 功能
+
+### 敌人 / 队友标记
+
+- 阵营配色（USEC / BEAR / SCAV / RAIDER / ROGUE / BOSS / GUARD / CULTIST / SNIPER / BTR / INFECTED 等），可在页内直接改颜色与显示开关；
+- 名称 + 距离，可选「精确标记」在目标位置画圆点；
+- 遮挡剔除：被不透明墙体/地形挡住的目标默认不显示，可单独关闭；
+- 标记刷新配置：始终 / 周期 / 从不，支持强制刷新热键、刷新周期与渐隐；
+- 标记样式：三角或类型图标（人形/立方体）。
+
+### 物品标记
+
+- 任务物品与自定义物品（物品 ID 列表）标记；
+- 按类别预设显示与配色，页内直接配置；
+- 独立的遮挡开关、距离上限、刷新策略与精确标记。
+
+### 地点标记（0.4.0 新增）
+
+- **任务地点**：读取进行中任务的地点对象，显示任务名与要求条目；
+- **撤离点**：可用（绿色）/ 不可用（红色）双色，Scav 局自动切换 Scav 撤离点；
+- **转移点**：可用 / 不可用双色；
+- **临时路径点**：按热键在脚下记录，再按一次覆盖，只保留最新一个；
+- 每类地点独立的显示开关与配色，页内预设分组可折叠；
+- 同样的距离上限、遮挡剔除、刷新策略、精确标记。
+
+### 配置界面
+
+- 游戏内按 **F9** 打开（可在详细页修改热键），完全自绘 UI，支持实时预览；
+- 撤销/返回/关闭侧栏按钮，颜色弹窗带 36 色预设与撤销；
+- 所有配置即时生效，无需重启。
+
+---
+
+## 安装
+
+1. 安装 **BepInEx 6 (IL2CPP, x64)** 到游戏根目录；
+2. 解压发布包，使目录结构为：
+
+```
+<游戏根目录>/BepInEx/plugins/CAS.VisionHelper/CAS.VisionHelper.Client.dll
+<游戏根目录>/BepInEx/plugins/CAS.VisionHelper/fonts/*.ttf
+```
+
+3. 启动游戏，按 `F9` 打开配置界面。
+
+首次运行会生成 `BepInEx/config/com.cas.visionhelper.cfg`；
+界面相关配置（热键、预设、颜色）保存在 `CAS_Data/VisionHelper/setup/*.json`。
+
+---
+
+## 构建
+
+需要 .NET 10 SDK 与 BepInEx 6 的 interop 程序集（放在游戏目录下）。
+
+```powershell
+# 构建 + 部署到本机游戏目录（默认 D:\01Programs\03Games\09SPT\SPT5）
+.\build.ps1
+
+# 仅构建
+.\build.ps1 -NoDeploy
+```
+
+发布打包：
+
+```powershell
+.\package-release.ps1            # 生成 dist\CAS.VisionHelper-<版本>-SPT5.zip
+```
+
+---
+
+## 目录结构
+
+```
+├─ src/CAS.VisionHelper.Client/   客户端插件源码（BepInEx 6 / IL2CPP / net10.0）
+│  ├─ VisionHelperUi*.cs          配置界面（主界面 / 敌人 / 物品 / 地点 / 预设）
+│  ├─ MarkerBehaviour.cs          标记刷新与绘制调度
+│  ├─ MarkerPainter.cs            屏幕标记绘制（UI 预览与实战共用）
+│  └─ ...
+├─ assets/                        UI 图标与字体（HarmonyOS Sans）
+├─ packaging/                     随发布包分发的安装说明
+├─ build.ps1 / package-release.ps1
+└─ docs/                          开发与升级记录
+```
+
+---
+
+## 许可
+
+本项目采用 **Apache License 2.0**，完整协议见 [LICENSE](LICENSE)。
+
+第三方资源：
+
+- HarmonyOS Sans 字体：版权归华为所有，使用条款见 `assets/fonts/LICENSE.txt`。
+
+---
+
+## 免责声明
+
+- 本项目仅用于 **单机 / 离线** 的 SPT（Single Player Tarkov）环境，**禁止**用于任何官方或在线服务器；
+- 使用本模组可能违反部分服务器的规则，产生的一切后果由使用者自行承担；
+- 本项目与 Battlestate Games、SPT 团队无任何关联。

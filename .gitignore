@@ -1,0 +1,25 @@
+# 构建产物
+src/**/bin/
+src/**/obj/
+src/CAS.VisionHelper.Client/BuildInfo.cs
+dist/
+*.zip
+
+# 本地工作文件（不对外）
+.workbuddy/
+is_exp/
+backup_*/
+ChangeSet.txt
+FILES.md
+HANDOFF.md
+docs/README-internal.md
+
+# 工具二进制
+tools/7z-extra/
+tools/7z-extra.7z
+tools/7zr.exe
+
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store
