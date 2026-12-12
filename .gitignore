@@ -1,7 +1,7 @@
 # 构建产物
 src/**/bin/
 src/**/obj/
-src/CAS.VisionHelper.Client/BuildInfo.cs
+src/CAS.VisionHelper.Client.Mono/BuildInfo.cs
 dist/
 *.zip
 

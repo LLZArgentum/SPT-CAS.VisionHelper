@@ -14,7 +14,7 @@
 param(
     [string]$Spt5Game = 'D:\01Programs\03Games\09SPT\SPT5',
     [string]$Spt41Game = 'D:\01Programs\03Games\09SPT\SPT41',
-    [string[]]$Tags = @('SPT5', 'SPT41')
+    [string[]]$Tags = @('SPT41')
 )
 
 $ErrorActionPreference = 'Stop'
