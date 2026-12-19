@@ -327,6 +327,20 @@ namespace CAS.VisionHelper.Client
             return FromResource("marker.png") ?? BakeIcon("marker", (x, y) => FilledTriangle(x, y, 24f, 40f, 8f, 9f, 40f, 9f) ? 1f : 0f);
         }
 
+        /// <summary>辅助 HUD：圆圈中间一个十字。</summary>
+        internal static Texture2D IconAssist()
+        {
+            return FromResource("hud.png") ?? BakeIcon("hud", (x, y) =>
+            {
+                float dc = Mathf.Sqrt((x - 24f) * (x - 24f) + (y - 24f) * (y - 24f));
+                float ring = Mathf.Clamp01(0.5f - (Mathf.Abs(dc - 15.5f) - 2.0f));
+                float cross = Mathf.Max(
+                    Segment(x, y, 24f, 16f, 24f, 32f, 2.3f),
+                    Segment(x, y, 16f, 24f, 32f, 24f, 2.3f));
+                return Mathf.Max(ring, cross);
+            });
+        }
+
         /// <summary>撤销：弧 + 箭头。</summary>
         internal static Texture2D IconUndo()
         {

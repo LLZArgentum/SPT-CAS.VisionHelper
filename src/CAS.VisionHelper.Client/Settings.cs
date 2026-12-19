@@ -40,6 +40,7 @@ namespace CAS.VisionHelper.Client
         internal const string SecColor = "4. 阵营配色 / Colors";
         internal const string SecAdvanced = "5. 高级 / Advanced";
         internal const string SecQuestLocation = "6. 任务地点 / Quest Locations";
+        internal const string SecAssist = "7. 辅助HUD / Assist HUD";
 
         internal static bool Bound;
 
@@ -107,6 +108,11 @@ namespace CAS.VisionHelper.Client
 
         /// <summary>地点标记的无条件显示（独立开关）。</summary>
         internal static ConfigEntry<bool> QuestLocationIgnoreOcclusion;
+
+        // ---------------- 7. 辅助 HUD ----------------
+
+        /// <summary>辅助 HUD：健康状态显示（止疼药生效中倒计时）。</summary>
+        internal static ConfigEntry<bool> HealthStatusHudEnabled;
 
         // ---------------- 4. 配色 ----------------
 
@@ -287,6 +293,9 @@ namespace CAS.VisionHelper.Client
 
             PerfLog = BindEntry(config, SecAdvanced, "性能日志", false,
                 "每 10 秒输出一次模组自身耗时（Update / 候选刷新 / 遮挡 / OnGUI）与射线数量，用于排查掉帧。");
+
+            HealthStatusHudEnabled = BindEntry(config, SecAssist, "健康状态显示", true,
+                "在屏幕左上角显示止疼药生效中倒计时；关闭后不显示。");
         }
 
         /// <summary>调试分区保持可见，其余配置只在配置文件/新界面里维护，不在 ConfigurationManager 里显示。</summary>

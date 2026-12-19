@@ -998,14 +998,28 @@ namespace CAS.VisionHelper.Client
             {
                 if (point.parameters != null)
                 {
-                    if (!string.IsNullOrEmpty(point.parameters.name))
+                    // 转移点名称键（如 tr_interchange_customs → "转移点01"）只给编号，
+                    // 目标描述键（*_desc / description → "前往海关"）才是有意义的目的地文本。
+                    string target = LocalizeGameKey(point.parameters.description);
+                    if (!string.IsNullOrEmpty(target))
                     {
-                        return Sanitize(LocalizeGameText(point.parameters.name));
+                        return Sanitize(target);
+                    }
+
+                    string name = LocalizeGameKey(point.parameters.name);
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        return Sanitize(name);
                     }
 
                     if (!string.IsNullOrEmpty(point.parameters.description))
                     {
-                        return Sanitize(LocalizeGameText(point.parameters.description));
+                        return Sanitize(point.parameters.description);
+                    }
+
+                    if (!string.IsNullOrEmpty(point.parameters.name))
+                    {
+                        return Sanitize(point.parameters.name);
                     }
                 }
             }
@@ -1027,6 +1041,32 @@ namespace CAS.VisionHelper.Client
             }
 
             return "转移点";
+        }
+
+        /// <summary>
+        /// 尝试把本地化键翻成当前语言；键在语言表中缺失（游戏会原样返回键）时返回 null。
+        /// </summary>
+        private static string LocalizeGameKey(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return null;
+            }
+
+            try
+            {
+                string localized = key.Localized();
+                if (!string.IsNullOrEmpty(localized) && !string.Equals(localized, key, StringComparison.Ordinal))
+                {
+                    return localized;
+                }
+            }
+            catch
+            {
+                // 忽略，按缺失处理
+            }
+
+            return null;
         }
 
         /// <summary>临时路径点：只画最新记录的那一个（F7 在脚下记录/更新）。</summary>
@@ -1970,7 +2010,7 @@ namespace CAS.VisionHelper.Client
                     if (hudWorld != null && GameState.IsRaidLike(hudWorld))
                     {
                         DrawRefreshHud();
-                        DrawSedativeHud(hudWorld);
+                        DrawPainkillerHud(hudWorld);
                     }
 
                     if (_targets.Count == 0)
@@ -2615,13 +2655,13 @@ namespace CAS.VisionHelper.Client
 
         private static GUIStyle _trackStyle;
         private static GUIStyle _trackShadowStyle;
-        private static GUIStyle _sedativeStyle;
-        private static GUIStyle _sedativeShadowStyle;
+        private static GUIStyle _buffHudStyle;
+        private static GUIStyle _buffHudShadowStyle;
 
-        // 镇静效果倒计时（左上角临时 HUD）
-        private float _sedativeCheckAt;
-        private bool _sedativeActive;
-        private float _sedativeRemaining;
+        // 止疼药生效中倒计时（辅助 HUD · 健康状态显示）
+        private float _painkillerCheckAt;
+        private bool _painkillerActive;
+        private float _painkillerRemaining;
 
         private static void EnsureHudStyles()
         {
@@ -2643,7 +2683,7 @@ namespace CAS.VisionHelper.Client
 
             _trackShadowStyle = new GUIStyle(_trackStyle);
 
-            _sedativeStyle = new GUIStyle(basis)
+            _buffHudStyle = new GUIStyle(basis)
             {
                 fontSize = 18,
                 fontStyle = FontStyle.Bold,
@@ -2652,14 +2692,14 @@ namespace CAS.VisionHelper.Client
                 clipping = TextClipping.Overflow
             };
 
-            _sedativeShadowStyle = new GUIStyle(_sedativeStyle);
+            _buffHudShadowStyle = new GUIStyle(_buffHudStyle);
 
             if (Textures.UiFont != null)
             {
                 _trackStyle.font = Textures.UiFont;
                 _trackShadowStyle.font = Textures.UiFont;
-                _sedativeStyle.font = Textures.UiFont;
-                _sedativeShadowStyle.font = Textures.UiFont;
+                _buffHudStyle.font = Textures.UiFont;
+                _buffHudShadowStyle.font = Textures.UiFont;
             }
         }
 
@@ -2717,55 +2757,62 @@ namespace CAS.VisionHelper.Client
             }
         }
 
-        // ------------------------------------------------------------------ 镇静倒计时
+        // ------------------------------------------------------------------ 健康状态显示（止疼药生效中）
 
         /// <summary>
-        /// 左上角"镇静"效果剩余倒计时：仅当玩家身上存在名称含"镇静"的活动效果/Buff 时显示；
-        /// 剩余时间少于 30 秒时数字变红。
+        /// 左上角"止疼药生效中"效果剩余倒计时：仅当玩家身上存在该活动效果/Buff 时显示；
+        /// 剩余时间少于 30 秒时数字变红。可在"辅助HUD → 健康状态显示"中关闭。
         /// </summary>
-        private void DrawSedativeHud(GameWorld world)
+        private void DrawPainkillerHud(GameWorld world)
         {
-            float now = Time.unscaledTime;
-            if (now >= _sedativeCheckAt)
+            if (Settings.HealthStatusHudEnabled == null || !Settings.HealthStatusHudEnabled.Value)
             {
-                _sedativeCheckAt = now + 0.2f;
-                RefreshSedativeStatus(world);
+                _painkillerActive = false;
+                _painkillerRemaining = 0f;
+                return;
             }
 
-            if (!_sedativeActive)
+            float now = Time.unscaledTime;
+            if (now >= _painkillerCheckAt)
+            {
+                _painkillerCheckAt = now + 0.2f;
+                RefreshPainkillerStatus(world);
+            }
+
+            if (!_painkillerActive)
             {
                 return;
             }
 
             EnsureHudStyles();
 
-            float remaining = Mathf.Max(0f, _sedativeRemaining);
+            float remaining = Mathf.Max(0f, _painkillerRemaining);
             int seconds = Mathf.Max(0, Mathf.FloorToInt(remaining));
             bool warning = remaining < 30f;
 
-            const string prefix = "镇静 ";
-            float prefixWidth = _sedativeStyle.CalcSize(new GUIContent(prefix)).x;
+            const string prefix = "止疼药生效中 ";
+            float prefixWidth = _buffHudStyle.CalcSize(new GUIContent(prefix)).x;
             string timeText = seconds.ToString();
 
             const float x = 76f;
             const float y = 22f;
             Color normal = new Color(0.95f, 0.96f, 0.98f);
 
-            _sedativeShadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.65f);
-            GUI.Label(new Rect(x + 1f, y + 1f, 200f, 28f), prefix, _sedativeShadowStyle);
-            GUI.Label(new Rect(x + prefixWidth + 1f, y + 1f, 100f, 28f), timeText, _sedativeShadowStyle);
+            _buffHudShadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.65f);
+            GUI.Label(new Rect(x + 1f, y + 1f, 200f, 28f), prefix, _buffHudShadowStyle);
+            GUI.Label(new Rect(x + prefixWidth + 1f, y + 1f, 100f, 28f), timeText, _buffHudShadowStyle);
 
-            _sedativeStyle.normal.textColor = normal;
-            GUI.Label(new Rect(x, y, 200f, 28f), prefix, _sedativeStyle);
+            _buffHudStyle.normal.textColor = normal;
+            GUI.Label(new Rect(x, y, 200f, 28f), prefix, _buffHudStyle);
 
-            _sedativeStyle.normal.textColor = warning ? HudRed : normal;
-            GUI.Label(new Rect(x + prefixWidth, y, 100f, 28f), timeText, _sedativeStyle);
+            _buffHudStyle.normal.textColor = warning ? HudRed : normal;
+            GUI.Label(new Rect(x + prefixWidth, y, 100f, 28f), timeText, _buffHudStyle);
         }
 
-        private void RefreshSedativeStatus(GameWorld world)
+        private void RefreshPainkillerStatus(GameWorld world)
         {
-            _sedativeActive = false;
-            _sedativeRemaining = 0f;
+            _painkillerActive = false;
+            _painkillerRemaining = 0f;
 
             try
             {
@@ -2829,7 +2876,7 @@ namespace CAS.VisionHelper.Client
                                     try { name = buff.NameDisplay; } catch { }
                                     try { text = buff.Text; } catch { }
 
-                                    if (!ContainsSedativeText(name) && !ContainsSedativeText(text))
+                                    if (!ContainsPainkillerText(name) && !ContainsPainkillerText(text))
                                     {
                                         continue;
                                     }
@@ -2861,8 +2908,8 @@ namespace CAS.VisionHelper.Client
 
                 if (best > 0f)
                 {
-                    _sedativeActive = true;
-                    _sedativeRemaining = best;
+                    _painkillerActive = true;
+                    _painkillerRemaining = best;
                 }
             }
             catch
@@ -2871,9 +2918,18 @@ namespace CAS.VisionHelper.Client
             }
         }
 
-        private static bool ContainsSedativeText(string text)
+        private static bool ContainsPainkillerText(string text)
         {
-            return !string.IsNullOrEmpty(text) && text.IndexOf("镇静", StringComparison.Ordinal) >= 0;
+            if (string.IsNullOrEmpty(text))
+            {
+                return false;
+            }
+
+            // 中文当前语言文本 / 键名 / 英文文本兜底
+            return text.IndexOf("止疼药", StringComparison.Ordinal) >= 0
+                   || text.IndexOf("止痛药", StringComparison.Ordinal) >= 0
+                   || text.IndexOf("Painkiller", StringComparison.OrdinalIgnoreCase) >= 0
+                   || text.IndexOf("On painkillers", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private void DrawHudRow(float right, float top, float rowH, string moduleIcon, bool tracked,

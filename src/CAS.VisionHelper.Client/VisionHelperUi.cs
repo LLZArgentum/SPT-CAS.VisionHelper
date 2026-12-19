@@ -120,7 +120,8 @@ namespace CAS.VisionHelper.Client
             "撤销操作",
             "回到上一页",
             "关闭页面",
-            "详细信息"
+            "详细信息",
+            "辅助HUD"
         };
 
         private static Texture2D _windowTexture;
@@ -663,6 +664,7 @@ namespace CAS.VisionHelper.Client
                 UiTextures.IconLogo());
 
             var markerRect = new Rect(x + U(8f), y + RailW + U(8f), U(40f), U(40f));
+            var assistRect = new Rect(x + U(8f), y + RailW + U(56f), U(40f), U(40f));
 
             float bottom = y + H - U(18f);
             var infoRect = new Rect(x + U(8f), bottom - U(40f), U(40f), U(40f));
@@ -673,6 +675,11 @@ namespace CAS.VisionHelper.Client
             if (RailButton(markerRect, UiTextures.IconMarker(), 0, _closing))
             {
                 Navigate(PageMarker);
+            }
+
+            if (RailButton(assistRect, UiTextures.IconAssist(), 5, _closing))
+            {
+                Navigate(PageAssist);
             }
 
             if (RailButton(undoRect, UiTextures.IconUndo(), 1, _closing))
@@ -706,7 +713,9 @@ namespace CAS.VisionHelper.Client
                 Navigate(PageDetails);
             }
 
-            Rect selectedRect = _page == PageDetails ? infoRect : markerRect;
+            Rect selectedRect = _page == PageDetails
+                ? infoRect
+                : (_page == PageAssist || _page == PageHealth) ? assistRect : markerRect;
             GUI.color = C(Accent);
             GUI.DrawTexture(
                 new Rect(x + RailW - U(4f), selectedRect.y + U(6f), U(3f), U(28f)),
@@ -771,6 +780,12 @@ namespace CAS.VisionHelper.Client
                     break;
                 case PageItemCustom:
                     DrawItemCustomPage();
+                    break;
+                case PageAssist:
+                    DrawAssistHomePage();
+                    break;
+                case PageHealth:
+                    DrawHealthPage();
                     break;
                 default:
                     DrawDetailsPage();
