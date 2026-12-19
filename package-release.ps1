@@ -43,6 +43,10 @@ function New-Package {
     }
 
     $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($dll).ProductVersion
+    # 去掉 .NET SDK 附加的源码版本信息（+<commit>），版本号只保留 0.4.0.3 这类主体
+    if (-not [string]::IsNullOrWhiteSpace($version) -and $version.Contains('+')) {
+        $version = $version.Substring(0, $version.IndexOf('+'))
+    }
     $stage = Join-Path $env:TEMP ("cas-pkg-" + [guid]::NewGuid().ToString('N'))
     $pluginStage = Join-Path $stage 'BepInEx\plugins\CAS.VisionHelper'
     New-Item -ItemType Directory -Force -Path $pluginStage | Out-Null
