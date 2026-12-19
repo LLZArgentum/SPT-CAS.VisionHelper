@@ -43,6 +43,7 @@ namespace CAS.VisionHelper.Client
         private Dictionary<string, TargetInfo> _cache;
         private Dictionary<string, bool> _visible;
         private Dictionary<string, int> _pending;
+        private Dictionary<string, bool> _offscreen;
 
         /// <summary>临时路径点（F7）：只保留最新一个，换局清空。</summary>
         private Vector3 _tempWaypoint;
@@ -50,6 +51,9 @@ namespace CAS.VisionHelper.Client
 
         private float _nextCandidateAt;
         private float _nextVisibilityAt;
+        private float _lastVisibilityAt = -10f;
+        private Quaternion _lastVisibilityRotation = Quaternion.identity;
+        private bool _hasVisibilityRotation;
 
         private bool _hotkeyOn = true;
         private int _lastWorldId;
@@ -83,6 +87,11 @@ namespace CAS.VisionHelper.Client
             if (_pending == null)
             {
                 _pending = new Dictionary<string, int>(StringComparer.Ordinal);
+            }
+
+            if (_offscreen == null)
+            {
+                _offscreen = new Dictionary<string, bool>(StringComparer.Ordinal);
             }
         }
 
@@ -224,6 +233,19 @@ namespace CAS.VisionHelper.Client
                     float refreshStart = Time.realtimeSinceStartup;
                     RefreshTargets(world, cam);
                     _perfRefreshMs += (Time.realtimeSinceStartup - refreshStart) * 1000.0;
+
+                    // 新出现的目标立即补一次视线判定，避免在下一个刷新节拍前先以"可见"状态画出
+                    if (_targets != null && _visible != null)
+                    {
+                        for (int i = 0; i < _targets.Count; i++)
+                        {
+                            if (!_visible.ContainsKey(_targets[i].Id))
+                            {
+                                _nextVisibilityAt = 0f;
+                                break;
+                            }
+                        }
+                    }
                 }
 
                 if (!Policy.NeedsLineOfSight)
@@ -233,10 +255,39 @@ namespace CAS.VisionHelper.Client
 
                 float hz = Settings.RefreshHz != null ? Settings.RefreshHz.Value : 15f;
                 hz = Mathf.Clamp(hz, 2f, 30f);
+                float interval = 1f / hz;
 
-                if (now >= _nextVisibilityAt)
+                bool due = now >= _nextVisibilityAt;
+                bool rotationTriggered = false;
+                if (!due && now - _lastVisibilityAt >= Mathf.Max(interval * 0.5f, 1f / 30f))
                 {
-                    _nextVisibilityAt = now + 1f / hz;
+                    try
+                    {
+                        if (!_hasVisibilityRotation
+                            || Quaternion.Angle(_lastVisibilityRotation, cam.transform.rotation) >= 1.5f)
+                        {
+                            rotationTriggered = true;
+                        }
+                    }
+                    catch
+                    {
+                        // 相机状态不可读时按固定节拍刷新
+                    }
+                }
+
+                if (due || rotationTriggered)
+                {
+                    _nextVisibilityAt = now + interval;
+                    _lastVisibilityAt = now;
+                    try
+                    {
+                        _lastVisibilityRotation = cam.transform.rotation;
+                        _hasVisibilityRotation = true;
+                    }
+                    catch
+                    {
+                        // 忽略
+                    }
 
                     float visibilityStart = Time.realtimeSinceStartup;
                     RefreshVisibility(world, cam);
@@ -262,6 +313,7 @@ namespace CAS.VisionHelper.Client
                 _cache?.Clear();
                 _visible?.Clear();
                 _pending?.Clear();
+                _offscreen?.Clear();
             }
             catch
             {
@@ -363,6 +415,10 @@ namespace CAS.VisionHelper.Client
                 _cache.Clear();
                 _visible.Clear();
                 _pending.Clear();
+                _offscreen.Clear();
+                _lastVisibilityAt = -10f;
+                _hasVisibilityRotation = false;
+                _lastVisibilityRotation = Quaternion.identity;
                 _tempWaypoint = Vector3.zero;
                 _hasTempWaypoint = false;
                 _loggedDeadSkip = false;
@@ -1889,6 +1945,7 @@ namespace CAS.VisionHelper.Client
                 {
                     _visible[target.Id] = true;
                     _pending[target.Id] = 0;
+                    _offscreen[target.Id] = false;
                     continue;
                 }
 
@@ -1911,10 +1968,16 @@ namespace CAS.VisionHelper.Client
                     || px < -120f || px > Screen.width + 120f
                     || py < -120f || py > Screen.height + 120f)
                 {
-                    _visible[target.Id] = true;
+                    // 屏幕外只标记状态，不覆盖已有可见性：
+                    // 之前强制设为 true 会在快速转头时让重新入屏的遮挡目标先显示一帧/数帧再消失
+                    _offscreen[target.Id] = true;
                     _pending[target.Id] = 0;
                     continue;
                 }
+
+                bool wasOffscreen;
+                _offscreen.TryGetValue(target.Id, out wasOffscreen);
+                _offscreen[target.Id] = false;
 
                 bool raw;
                 try
@@ -1937,9 +2000,10 @@ namespace CAS.VisionHelper.Client
                 }
 
                 bool previous;
-                if (!_visible.TryGetValue(target.Id, out previous))
+                if (wasOffscreen || !_visible.TryGetValue(target.Id, out previous))
                 {
-                    // 新出现的目标默认按"可见"处理：进图第一帧不会整片消失
+                    // 新出现或刚从屏幕外回到视野内的目标：直接采用本次判定结果，
+                    // 不再走"翻转确认"的额外延迟，避免快速转头时短暂显示遮挡目标
                     _visible[target.Id] = raw;
                     _pending[target.Id] = 0;
                     continue;
@@ -2462,7 +2526,14 @@ namespace CAS.VisionHelper.Client
                     else
                     {
                         bool visible;
-                        if (_visible.TryGetValue(target.Id, out visible) && !visible)
+                        if (!_visible.TryGetValue(target.Id, out visible) || !visible)
+                        {
+                            continue;
+                        }
+
+                        // 上一轮还在屏幕外的目标：等待重新入屏后的视线判定结果，避免用旧状态闪现
+                        bool offscreen;
+                        if (_offscreen.TryGetValue(target.Id, out offscreen) && offscreen)
                         {
                             continue;
                         }

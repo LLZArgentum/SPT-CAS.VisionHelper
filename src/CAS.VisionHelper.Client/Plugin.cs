@@ -27,14 +27,14 @@ namespace CAS.VisionHelper.Client
         public const string PluginName = "CAS 视觉辅助";
 
         /// <summary>
-        /// BepInEx 上报的版本号：纯数字（如 0.3.0），用于依赖判断。
-        /// 带 build 计数的完整版本见 <see cref="BuildVersion"/>。
+        /// BepInEx 上报的版本号：四段版本号（如 0.4.0.3），用于依赖判断。
+        /// 完整版本见 <see cref="BuildVersion"/>。
         /// </summary>
-        public const string PluginVersion = "0.4.0";
+        public const string PluginVersion = "0.4.0.3";
 
         /// <summary>
-        /// 完整版本（如 0.3.0+build.1）：写在新配置页面与发布包里。
-        /// 运行时从程序集 InformationalVersion 读取，构建号只需改 csproj 一处。
+        /// 完整版本（如 0.4.0.3）：写在新配置页面与发布包里。
+        /// 运行时从程序集 InformationalVersion 读取，版本号只需改 csproj 一处。
         /// </summary>
         internal static readonly string BuildVersion = ResolveBuildVersion();
 

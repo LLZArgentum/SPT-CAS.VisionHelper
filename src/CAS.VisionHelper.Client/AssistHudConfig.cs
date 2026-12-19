@@ -25,8 +25,8 @@ namespace CAS.VisionHelper.Client
         /// <summary>健康状态预设 · 止疼药生效中（镇静）是否显示。</summary>
         public bool PainkillerEnabled { get; set; } = true;
 
-        /// <summary>HUD 显示样式：文字 / 图标（默认文字）。</summary>
-        public string DisplayStyle { get; set; } = StyleText;
+        /// <summary>HUD 显示样式：文字 / 图标（默认图标）。</summary>
+        public string DisplayStyle { get; set; } = StyleIcon;
 
         /// <summary>HUD 左上角位置（相对屏幕的归一化坐标 0~1，默认对应 1920×1080 下的 (76, 22)）。</summary>
         public float PositionX { get; set; } = 76f / 1920f;
@@ -56,7 +56,7 @@ namespace CAS.VisionHelper.Client
 
         internal static string NormalizeStyle(string style)
         {
-            return string.Equals(style, StyleIcon, StringComparison.Ordinal) ? StyleIcon : StyleText;
+            return string.Equals(style, StyleText, StringComparison.Ordinal) ? StyleText : StyleIcon;
         }
 
         internal string EffectiveStyle

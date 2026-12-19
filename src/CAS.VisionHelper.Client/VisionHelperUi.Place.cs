@@ -166,7 +166,7 @@ namespace CAS.VisionHelper.Client
                         hex => { config.QuestColor = hex; config.Save(); }),
                     OpenU = null
                 },
-                null);
+                null, false, null, true);
 
             // 撤离点（A 可用 / U 不可用，各自独立的显示开关与配色）
             DrawPlaceTypeRow(x, extractY, "撤离点", "分别控制可用 / 不可用撤离点的显示与配色", on,
@@ -272,7 +272,7 @@ namespace CAS.VisionHelper.Client
                         hex => { config.WaypointColor = hex; config.Save(); }),
                     OpenU = null
                 },
-                null);
+                null, false, null, true);
 
             // 临时路径点（热键记录，只保留最新一个）
             DrawPlaceTypeRow(x, tempY, "临时路径点", "按热键在脚下记录 / 更新临时路径点", on,
@@ -466,7 +466,7 @@ namespace CAS.VisionHelper.Client
         /// </summary>
         private static void DrawPlaceTypeRow(float x, float y, string title, string description, bool enabled,
             bool value, Action<bool> setValue, string colorName, ColorPair colors, WaypointExtras extras,
-            bool secondaryValue = false, Action<bool> setSecondary = null)
+            bool secondaryValue = false, Action<bool> setSecondary = null, bool lockedOff = false)
         {
             Color titleColor = enabled ? TextPrimary : Dim(TextPrimary);
             Color descColor = enabled ? TextSecondary : Dim(TextSecondary);
@@ -566,9 +566,13 @@ namespace CAS.VisionHelper.Client
                 }
             }
 
-            if (ToggleSwitch("placeType_" + title, track, value, !enabled || _closing))
+            bool switchValue = lockedOff ? false : value;
+            if (ToggleSwitch("placeType_" + title, track, switchValue, !enabled || _closing || lockedOff))
             {
-                setValue(!value);
+                if (!lockedOff)
+                {
+                    setValue(!switchValue);
+                }
             }
         }
 
