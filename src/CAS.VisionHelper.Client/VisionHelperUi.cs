@@ -203,6 +203,11 @@ namespace CAS.VisionHelper.Client
                 UiTextures.FromResource("occlusion.png");
                 UiTextures.FromResource("chevron-up.png");
                 UiTextures.FromResource("chevron-down.png");
+                UiTextures.IconAssist();
+                UiTextures.IconCheck();
+                UiTextures.FromResource("hud.png");
+                UiTextures.FromResource("pill.png");
+                UiTextures.FromResource("check.png");
             }
             catch (Exception ex)
             {
@@ -286,6 +291,7 @@ namespace CAS.VisionHelper.Client
 
             _closing = true;
             _closeAt = Time.unscaledTime;
+            CancelPositionEdit();
         }
 
         private static void FinishClose()
@@ -296,6 +302,7 @@ namespace CAS.VisionHelper.Client
             _dragging = false;
             _hoverCandidate = -1;
             _capturingKeyId = null;
+            CancelPositionEdit();
 
             Cursor.visible = _savedCursorVisible;
             Cursor.lockState = _savedCursorLock;
@@ -408,6 +415,21 @@ namespace CAS.VisionHelper.Client
                 {
                     Cursor.visible = true;
                     Cursor.lockState = CursorLockMode.None;
+                }
+
+                // 显示位置配置模式：隐藏主窗口，只绘制可拖动的示例 HUD 与顶部黑色浮动条
+                if (_positionEditActive)
+                {
+                    Event curEvent = Event.current;
+                    if (curEvent != null && curEvent.type == EventType.KeyDown && curEvent.keyCode == KeyCode.Escape)
+                    {
+                        CancelPositionEdit();
+                        curEvent.Use();
+                        return;
+                    }
+
+                    DrawPositionEditorOverlay();
+                    return;
                 }
 
                 // 预览窗跟随"强制刷新热键"：按下即重置演示节拍

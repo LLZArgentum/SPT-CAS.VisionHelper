@@ -2655,8 +2655,6 @@ namespace CAS.VisionHelper.Client
 
         private static GUIStyle _trackStyle;
         private static GUIStyle _trackShadowStyle;
-        private static GUIStyle _buffHudStyle;
-        private static GUIStyle _buffHudShadowStyle;
 
         // 止疼药生效中倒计时（辅助 HUD · 健康状态显示）
         private float _painkillerCheckAt;
@@ -2683,23 +2681,10 @@ namespace CAS.VisionHelper.Client
 
             _trackShadowStyle = new GUIStyle(_trackStyle);
 
-            _buffHudStyle = new GUIStyle(basis)
-            {
-                fontSize = 18,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleLeft,
-                richText = false,
-                clipping = TextClipping.Overflow
-            };
-
-            _buffHudShadowStyle = new GUIStyle(_buffHudStyle);
-
             if (Textures.UiFont != null)
             {
                 _trackStyle.font = Textures.UiFont;
                 _trackShadowStyle.font = Textures.UiFont;
-                _buffHudStyle.font = Textures.UiFont;
-                _buffHudShadowStyle.font = Textures.UiFont;
             }
         }
 
@@ -2765,7 +2750,9 @@ namespace CAS.VisionHelper.Client
         /// </summary>
         private void DrawPainkillerHud(GameWorld world)
         {
-            if (Settings.HealthStatusHudEnabled == null || !Settings.HealthStatusHudEnabled.Value)
+            AssistHudConfig config = AssistHudConfig.Current;
+            if (Settings.HealthStatusHudEnabled == null || !Settings.HealthStatusHudEnabled.Value
+                || !config.PainkillerEnabled)
             {
                 _painkillerActive = false;
                 _painkillerRemaining = 0f;
@@ -2784,29 +2771,17 @@ namespace CAS.VisionHelper.Client
                 return;
             }
 
-            EnsureHudStyles();
-
             float remaining = Mathf.Max(0f, _painkillerRemaining);
             int seconds = Mathf.Max(0, Mathf.FloorToInt(remaining));
             bool warning = remaining < 30f;
+            string secondsText = HealthHudRenderer.FormatSeconds(seconds);
+            bool iconStyle = config.IsIconStyle;
 
-            const string prefix = "止疼药生效中 ";
-            float prefixWidth = _buffHudStyle.CalcSize(new GUIContent(prefix)).x;
-            string timeText = seconds.ToString();
+            Vector2 position = config.ScreenPosition(Screen.width, Screen.height);
+            Vector2 size = HealthHudRenderer.Measure(secondsText, iconStyle);
+            position = AssistHudConfig.ClampPosition(position, size);
 
-            const float x = 76f;
-            const float y = 22f;
-            Color normal = new Color(0.95f, 0.96f, 0.98f);
-
-            _buffHudShadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.65f);
-            GUI.Label(new Rect(x + 1f, y + 1f, 200f, 28f), prefix, _buffHudShadowStyle);
-            GUI.Label(new Rect(x + prefixWidth + 1f, y + 1f, 100f, 28f), timeText, _buffHudShadowStyle);
-
-            _buffHudStyle.normal.textColor = normal;
-            GUI.Label(new Rect(x, y, 200f, 28f), prefix, _buffHudStyle);
-
-            _buffHudStyle.normal.textColor = warning ? HudRed : normal;
-            GUI.Label(new Rect(x + prefixWidth, y, 100f, 28f), timeText, _buffHudStyle);
+            HealthHudRenderer.Draw(position.x, position.y, secondsText, warning, iconStyle, 1f);
         }
 
         private void RefreshPainkillerStatus(GameWorld world)

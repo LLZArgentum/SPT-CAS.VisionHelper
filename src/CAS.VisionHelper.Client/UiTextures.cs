@@ -341,6 +341,14 @@ namespace CAS.VisionHelper.Client
             });
         }
 
+        /// <summary>确认：对勾。</summary>
+        internal static Texture2D IconCheck()
+        {
+            return FromResource("check.png") ?? BakeIcon("check", (x, y) => Mathf.Max(
+                Segment(x, y, 11f, 25f, 20f, 34f, 2.6f),
+                Segment(x, y, 20f, 34f, 37f, 14f, 2.6f)));
+        }
+
         /// <summary>撤销：弧 + 箭头。</summary>
         internal static Texture2D IconUndo()
         {
