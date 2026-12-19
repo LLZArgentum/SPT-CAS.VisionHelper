@@ -406,12 +406,12 @@ namespace CAS.VisionHelper.Client
                     RefreshQuestLocations(me, mePos);
                 }
 
-                if (place.ExtractEnabled)
+                if (place.ExtractEnabled || place.ExtractUnavailableEnabled)
                 {
                     RefreshExtractPoints(world, me, mePos);
                 }
 
-                if (place.TransitEnabled)
+                if (place.TransitEnabled || place.TransitUnavailableEnabled)
                 {
                     RefreshTransitPoints(mePos);
                 }
@@ -419,7 +419,8 @@ namespace CAS.VisionHelper.Client
                 if (place.TempWaypointEnabled)
                 {
                     RefreshWaypoints(mePos);
-                }            }
+                }
+            }
         }
 
         /// <summary>
@@ -770,6 +771,11 @@ namespace CAS.VisionHelper.Client
             }
 
             bool available = IsExfiltrationAvailable(point);
+            if ((available && !place.ExtractEnabled) || (!available && !place.ExtractUnavailableEnabled))
+            {
+                return;
+            }
+
             string id = keyPrefix + SafeInstanceId(point);
 
             TargetInfo entry;
@@ -940,6 +946,11 @@ namespace CAS.VisionHelper.Client
                 }
 
                 bool available = IsTransitAvailable(point);
+                if ((available && !place.TransitEnabled) || (!available && !place.TransitUnavailableEnabled))
+                {
+                    continue;
+                }
+
                 string id = "transit:" + SafeInstanceId(point);
 
                 TargetInfo entry;
@@ -1959,6 +1970,7 @@ namespace CAS.VisionHelper.Client
                     if (hudWorld != null && GameState.IsRaidLike(hudWorld))
                     {
                         DrawRefreshHud();
+                        DrawSedativeHud(hudWorld);
                     }
 
                     if (_targets.Count == 0)
@@ -2603,6 +2615,13 @@ namespace CAS.VisionHelper.Client
 
         private static GUIStyle _trackStyle;
         private static GUIStyle _trackShadowStyle;
+        private static GUIStyle _sedativeStyle;
+        private static GUIStyle _sedativeShadowStyle;
+
+        // 镇静效果倒计时（左上角临时 HUD）
+        private float _sedativeCheckAt;
+        private bool _sedativeActive;
+        private float _sedativeRemaining;
 
         private static void EnsureHudStyles()
         {
@@ -2624,21 +2643,42 @@ namespace CAS.VisionHelper.Client
 
             _trackShadowStyle = new GUIStyle(_trackStyle);
 
+            _sedativeStyle = new GUIStyle(basis)
+            {
+                fontSize = 18,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                richText = false,
+                clipping = TextClipping.Overflow
+            };
+
+            _sedativeShadowStyle = new GUIStyle(_sedativeStyle);
+
             if (Textures.UiFont != null)
             {
                 _trackStyle.font = Textures.UiFont;
                 _trackShadowStyle.font = Textures.UiFont;
+                _sedativeStyle.font = Textures.UiFont;
+                _sedativeShadowStyle.font = Textures.UiFont;
             }
         }
 
-        /// <summary>右下角刷新状态：敌人 / 物品 / 地点各一行；未开启跟踪的那一侧显示红色 ✗。</summary>
+        /// <summary>右下角刷新状态：敌人 / 物品 / 地点各一行；未开启"启用刷新跟踪"的那一侧整行隐藏（不显示图标和文字）。</summary>
         private void DrawRefreshHud()
         {
             bool enemyOn = Settings.EnemyMarkersEnabled != null && Settings.EnemyMarkersEnabled.Value;
             bool itemOn = Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value;
             bool locationOn = Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value;
 
-            if (!enemyOn && !itemOn && !locationOn)
+            ItemPageConfig itemConfig = itemOn ? ItemPageConfig.Current : null;
+            EnemyPageConfig enemyConfig = enemyOn ? EnemyPageConfig.Current : null;
+            PlacePageConfig locConfig = locationOn ? PlacePageConfig.Current : null;
+
+            bool showItem = itemConfig != null && itemConfig.TrackRefresh;
+            bool showEnemy = enemyConfig != null && enemyConfig.TrackRefresh;
+            bool showLocation = locConfig != null && locConfig.TrackRefresh;
+
+            if (!showItem && !showEnemy && !showLocation)
             {
                 return;
             }
@@ -2653,31 +2693,187 @@ namespace CAS.VisionHelper.Client
 
             int index = 0;
 
-            if (itemOn)
+            if (showItem)
             {
-                ItemPageConfig config = ItemPageConfig.Current;
                 DrawHudRow(right, bottom - rowH * (index + 1) - rowGap * index, rowH, "box.png",
-                    config.TrackRefresh, EnemyPageConfig.NormalizeMode(config.RefreshMode),
-                    Mathf.Clamp(config.RefreshSeconds, 1f, 100f), _itemRefreshAt, _itemTickAt, _itemManualAt);
+                    true, EnemyPageConfig.NormalizeMode(itemConfig.RefreshMode),
+                    Mathf.Clamp(itemConfig.RefreshSeconds, 1f, 100f), _itemRefreshAt, _itemTickAt, _itemManualAt);
                 index++;
             }
 
-            if (enemyOn)
+            if (showEnemy)
             {
-                EnemyPageConfig config = EnemyPageConfig.Current;
                 DrawHudRow(right, bottom - rowH * (index + 1) - rowGap * index, rowH, "person.png",
-                    config.TrackRefresh, EnemyPageConfig.NormalizeMode(config.RefreshMode),
-                    Mathf.Clamp(config.RefreshSeconds, 1f, 100f), _refreshAt, _enemyTickAt, _enemyManualAt);
+                    true, EnemyPageConfig.NormalizeMode(enemyConfig.RefreshMode),
+                    Mathf.Clamp(enemyConfig.RefreshSeconds, 1f, 100f), _refreshAt, _enemyTickAt, _enemyManualAt);
                 index++;
             }
 
-            if (locationOn)
+            if (showLocation)
             {
-                PlacePageConfig config = PlacePageConfig.Current;
                 DrawHudRow(right, bottom - rowH * (index + 1) - rowGap * index, rowH, "flag.png",
-                    config.TrackRefresh, EnemyPageConfig.NormalizeMode(config.RefreshMode),
-                    config.EffectivePeriod, _locRefreshAt, _locTickAt, _locManualAt);
+                    true, EnemyPageConfig.NormalizeMode(locConfig.RefreshMode),
+                    locConfig.EffectivePeriod, _locRefreshAt, _locTickAt, _locManualAt);
             }
+        }
+
+        // ------------------------------------------------------------------ 镇静倒计时
+
+        /// <summary>
+        /// 左上角"镇静"效果剩余倒计时：仅当玩家身上存在名称含"镇静"的活动效果/Buff 时显示；
+        /// 剩余时间少于 30 秒时数字变红。
+        /// </summary>
+        private void DrawSedativeHud(GameWorld world)
+        {
+            float now = Time.unscaledTime;
+            if (now >= _sedativeCheckAt)
+            {
+                _sedativeCheckAt = now + 0.2f;
+                RefreshSedativeStatus(world);
+            }
+
+            if (!_sedativeActive)
+            {
+                return;
+            }
+
+            EnsureHudStyles();
+
+            float remaining = Mathf.Max(0f, _sedativeRemaining);
+            int seconds = Mathf.Max(0, Mathf.FloorToInt(remaining));
+            bool warning = remaining < 30f;
+
+            const string prefix = "镇静 ";
+            float prefixWidth = _sedativeStyle.CalcSize(new GUIContent(prefix)).x;
+            string timeText = seconds.ToString();
+
+            const float x = 76f;
+            const float y = 22f;
+            Color normal = new Color(0.95f, 0.96f, 0.98f);
+
+            _sedativeShadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.65f);
+            GUI.Label(new Rect(x + 1f, y + 1f, 200f, 28f), prefix, _sedativeShadowStyle);
+            GUI.Label(new Rect(x + prefixWidth + 1f, y + 1f, 100f, 28f), timeText, _sedativeShadowStyle);
+
+            _sedativeStyle.normal.textColor = normal;
+            GUI.Label(new Rect(x, y, 200f, 28f), prefix, _sedativeStyle);
+
+            _sedativeStyle.normal.textColor = warning ? HudRed : normal;
+            GUI.Label(new Rect(x + prefixWidth, y, 100f, 28f), timeText, _sedativeStyle);
+        }
+
+        private void RefreshSedativeStatus(GameWorld world)
+        {
+            _sedativeActive = false;
+            _sedativeRemaining = 0f;
+
+            try
+            {
+                Player me = world != null ? world.MainPlayer : null;
+                if (me == null)
+                {
+                    return;
+                }
+
+                EFT.HealthSystem.ActiveHealthController controller = me.ActiveHealthController;
+                if (controller == null)
+                {
+                    return;
+                }
+
+                float best = -1f;
+                var effects = controller.GetAllActiveEffects();
+                if (effects != null)
+                {
+                    var enumerator = effects.GetEnumerator();
+                    while (enumerator != null && enumerator.MoveNext())
+                    {
+                        EFT.HealthSystem.IHealthEffect effect = enumerator.Current;
+                        if (effect == null)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            var variations = effect.DisplayableVariations;
+                            if (variations == null)
+                            {
+                                continue;
+                            }
+
+                            for (int i = 0; i < variations.Length; i++)
+                            {
+                                EFT.HealthSystem.EffectDescription desc = variations[i];
+                                if (desc == null)
+                                {
+                                    continue;
+                                }
+
+                                var buffs = desc.Buffs;
+                                if (buffs == null)
+                                {
+                                    continue;
+                                }
+
+                                for (int j = 0; j < buffs.Count; j++)
+                                {
+                                    EFT.HealthSystem.SimpleBuffDescription buff = buffs[j];
+                                    if (buff == null)
+                                    {
+                                        continue;
+                                    }
+
+                                    string name = null;
+                                    string text = null;
+                                    try { name = buff.NameDisplay; } catch { }
+                                    try { text = buff.Text; } catch { }
+
+                                    if (!ContainsSedativeText(name) && !ContainsSedativeText(text))
+                                    {
+                                        continue;
+                                    }
+
+                                    float remain = 0f;
+                                    try { remain = buff.TimeLeft; } catch { }
+                                    if (remain <= 0f)
+                                    {
+                                        try { remain = desc.TimeLeft; } catch { }
+                                    }
+                                    if (remain <= 0f)
+                                    {
+                                        try { remain = effect.TimeLeft; } catch { }
+                                    }
+
+                                    if (remain > best)
+                                    {
+                                        best = remain;
+                                    }
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            // 单个效果读取失败不影响其他效果
+                        }
+                    }
+                }
+
+                if (best > 0f)
+                {
+                    _sedativeActive = true;
+                    _sedativeRemaining = best;
+                }
+            }
+            catch
+            {
+                // 战局切换阶段忽略
+            }
+        }
+
+        private static bool ContainsSedativeText(string text)
+        {
+            return !string.IsNullOrEmpty(text) && text.IndexOf("镇静", StringComparison.Ordinal) >= 0;
         }
 
         private void DrawHudRow(float right, float top, float rowH, string moduleIcon, bool tracked,
@@ -2732,7 +2928,7 @@ namespace CAS.VisionHelper.Client
 
             if (!tracked)
             {
-                icon = UiTextures.FromResource("refresh-off.png");
+                // 不启用刷新跟踪时整行已在 DrawRefreshHud 隐藏，这里保持空状态兜底
                 color = HudRed;
                 return;
             }

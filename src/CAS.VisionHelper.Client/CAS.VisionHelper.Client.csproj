@@ -66,6 +66,11 @@
       <HintPath>$(GameDir)\BepInEx\interop\Assembly-CSharp.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- 健康效果枚举（EBodyPart 等），GetAllActiveEffects 签名需要 -->
+    <Reference Include="PlayerEnums">
+      <HintPath>$(GameDir)\BepInEx\interop\PlayerEnums.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- Comfort.Common.Singleton<T>：拿 GameWorld 实例 -->
     <Reference Include="Comfort">
       <HintPath>$(GameDir)\BepInEx\interop\Comfort.dll</HintPath>

@@ -19,7 +19,7 @@ namespace CAS.VisionHelper.Client
         private const string FileName = "place.json";
 
         /// <summary>应用地点标记的开关热键（战局内按下 = 打开/关闭地点标记）。</summary>
-        public string Hotkey { get; set; } = "F6";
+        public string Hotkey { get; set; } = "None";
 
         /// <summary>标记刷新策略：始终 / 周期 / 从不（与敌人、物品页同一套语义）。</summary>
         public string RefreshMode { get; set; } = "始终";
@@ -35,13 +35,21 @@ namespace CAS.VisionHelper.Client
         public bool TrackRefresh { get; set; } = true;
 
         /// <summary>临时路径点热键：按一次记录/更新到脚下（只保留最新一个）。</summary>
-        public string TempWaypointHotkey { get; set; } = "F7";
+        public string TempWaypointHotkey { get; set; } = "None";
 
         public bool QuestEnabled { get; set; } = true;
 
+        /// <summary>撤离点：可用状态（RegularMode / Countdown）的显示开关。</summary>
         public bool ExtractEnabled { get; set; } = true;
 
+        /// <summary>撤离点：不可用状态的显示开关。</summary>
+        public bool ExtractUnavailableEnabled { get; set; } = true;
+
+        /// <summary>转移点：可用状态的显示开关。</summary>
         public bool TransitEnabled { get; set; } = true;
+
+        /// <summary>转移点：不可用状态的显示开关。</summary>
+        public bool TransitUnavailableEnabled { get; set; } = true;
 
         public bool WaypointEnabled { get; set; } = true;
 
@@ -150,9 +158,22 @@ namespace CAS.VisionHelper.Client
                 if (File.Exists(path))
                 {
                     string json = File.ReadAllText(path);
+                    bool hasExtractUnavailable = json.IndexOf("\"ExtractUnavailableEnabled\"", StringComparison.Ordinal) >= 0;
+                    bool hasTransitUnavailable = json.IndexOf("\"TransitUnavailableEnabled\"", StringComparison.Ordinal) >= 0;
                     PlacePageConfig parsed = JsonSerializer.Deserialize<PlacePageConfig>(json, JsonOptions);
                     if (parsed != null)
                     {
+                        // 旧配置迁移：原来一个开关同时控制可用/不可用；拆分后让新开关先跟随旧开关，保持原显示效果
+                        if (!hasExtractUnavailable)
+                        {
+                            parsed.ExtractUnavailableEnabled = parsed.ExtractEnabled;
+                        }
+
+                        if (!hasTransitUnavailable)
+                        {
+                            parsed.TransitUnavailableEnabled = parsed.TransitEnabled;
+                        }
+
                         parsed.MaxDistance = Mathf.Clamp(parsed.MaxDistance, 20f, 2000f);
                         parsed.Save();
                         return parsed;

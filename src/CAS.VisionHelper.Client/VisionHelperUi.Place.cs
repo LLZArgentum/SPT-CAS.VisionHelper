@@ -168,8 +168,8 @@ namespace CAS.VisionHelper.Client
                 },
                 null);
 
-            // 撤离点（A / U 双色）
-            DrawPlaceTypeRow(x, extractY, "撤离点", "撤离点可用 / 不可用配色", on,
+            // 撤离点（A 可用 / U 不可用，各自独立的显示开关与配色）
+            DrawPlaceTypeRow(x, extractY, "撤离点", "分别控制可用 / 不可用撤离点的显示与配色", on,
                 config.ExtractEnabled,
                 v =>
                 {
@@ -194,10 +194,22 @@ namespace CAS.VisionHelper.Client
                         () => config.ExtractUnavailableColor,
                         hex => { config.ExtractUnavailableColor = hex; config.Save(); })
                 },
-                null);
+                null,
+                config.ExtractUnavailableEnabled,
+                v =>
+                {
+                    bool oldValue = config.ExtractUnavailableEnabled;
+                    RecordUndo(() =>
+                    {
+                        config.ExtractUnavailableEnabled = oldValue;
+                        config.Save();
+                    });
+                    config.ExtractUnavailableEnabled = v;
+                    config.Save();
+                });
 
-            // 转移点（A / U 双色）
-            DrawPlaceTypeRow(x, transitY, "转移点", "转移点可用 / 不可用配色", on,
+            // 转移点（A 可用 / U 不可用，各自独立的显示开关与配色）
+            DrawPlaceTypeRow(x, transitY, "转移点", "分别控制可用 / 不可用转移点的显示与配色", on,
                 config.TransitEnabled,
                 v =>
                 {
@@ -222,7 +234,19 @@ namespace CAS.VisionHelper.Client
                         () => config.TransitUnavailableColor,
                         hex => { config.TransitUnavailableColor = hex; config.Save(); })
                 },
-                null);
+                null,
+                config.TransitUnavailableEnabled,
+                v =>
+                {
+                    bool oldValue = config.TransitUnavailableEnabled;
+                    RecordUndo(() =>
+                    {
+                        config.TransitUnavailableEnabled = oldValue;
+                        config.Save();
+                    });
+                    config.TransitUnavailableEnabled = v;
+                    config.Save();
+                });
 
             // 路径点（暂未实现功能：保留颜色与开关样式）
             DrawPlaceTypeRow(x, waypointY, "路径点", "路径点功能暂未开放", on,
@@ -441,7 +465,8 @@ namespace CAS.VisionHelper.Client
         /// 一行"类型 + 颜色（可选 A/U）+ 开关"。右侧从右到左依次是：开关、U 色、A 色。
         /// </summary>
         private static void DrawPlaceTypeRow(float x, float y, string title, string description, bool enabled,
-            bool value, Action<bool> setValue, string colorName, ColorPair colors, WaypointExtras extras)
+            bool value, Action<bool> setValue, string colorName, ColorPair colors, WaypointExtras extras,
+            bool secondaryValue = false, Action<bool> setSecondary = null)
         {
             Color titleColor = enabled ? TextPrimary : Dim(TextPrimary);
             Color descColor = enabled ? TextSecondary : Dim(TextSecondary);
@@ -457,28 +482,53 @@ namespace CAS.VisionHelper.Client
 
             if (colors != null)
             {
-                if (colors.GetU != null)
+                if (colors.GetU != null && setSecondary != null)
                 {
-                    float swU = cursor - U(10f) - U(24f);
+                    // 双状态行（撤离点 / 转移点）：右侧一组=可用（A），左侧一组=不可用（U）
+                    float swA = toggleX - U(10f) - U(24f);
+                    ColorSwatch(new Rect(swA, y + U(5f), U(24f), U(24f)), colors.GetA(), enabled, colors.OpenA);
+                    GUI.Label(new Rect(swA - U(16f), y + U(5f), U(14f), U(24f)), "A",
+                        Style(UInt(10f), descColor, FontStyle.Normal, TextAnchor.MiddleLeft));
+
+                    float toggleUX = swA - U(16f) - U(12f) - U(44f);
+                    var trackU = new Rect(toggleUX, y + U(4f), U(44f), U(24f));
+                    if (ToggleSwitch("placeTypeU_" + title, trackU, secondaryValue, !enabled || _closing))
+                    {
+                        setSecondary(!secondaryValue);
+                    }
+
+                    float swU = toggleUX - U(10f) - U(24f);
                     ColorSwatch(new Rect(swU, y + U(5f), U(24f), U(24f)), colors.GetU(), enabled, colors.OpenU);
                     GUI.Label(new Rect(swU - U(16f), y + U(5f), U(14f), U(24f)), "U",
                         Style(UInt(10f), descColor, FontStyle.Normal, TextAnchor.MiddleLeft));
+
                     cursor = swU - U(20f);
-                }
-
-                float swA = cursor - U(10f) - U(24f);
-                ColorSwatch(new Rect(swA, y + U(5f), U(24f), U(24f)), colors.GetA(), enabled, colors.OpenA);
-
-                // 只有双色（A/U）行才标注字母，单色行不加 A
-                if (colors.GetU != null)
-                {
-                    GUI.Label(new Rect(swA - U(16f), y + U(5f), U(14f), U(24f)), "A",
-                        Style(UInt(10f), descColor, FontStyle.Normal, TextAnchor.MiddleLeft));
-                    cursor = swA - U(20f);
                 }
                 else
                 {
-                    cursor = swA;
+                    if (colors.GetU != null)
+                    {
+                        float swU = cursor - U(10f) - U(24f);
+                        ColorSwatch(new Rect(swU, y + U(5f), U(24f), U(24f)), colors.GetU(), enabled, colors.OpenU);
+                        GUI.Label(new Rect(swU - U(16f), y + U(5f), U(14f), U(24f)), "U",
+                            Style(UInt(10f), descColor, FontStyle.Normal, TextAnchor.MiddleLeft));
+                        cursor = swU - U(20f);
+                    }
+
+                    float swA = cursor - U(10f) - U(24f);
+                    ColorSwatch(new Rect(swA, y + U(5f), U(24f), U(24f)), colors.GetA(), enabled, colors.OpenA);
+
+                    // 只有双色（A/U）行才标注字母，单色行不加 A
+                    if (colors.GetU != null)
+                    {
+                        GUI.Label(new Rect(swA - U(16f), y + U(5f), U(14f), U(24f)), "A",
+                            Style(UInt(10f), descColor, FontStyle.Normal, TextAnchor.MiddleLeft));
+                        cursor = swA - U(20f);
+                    }
+                    else
+                    {
+                        cursor = swA;
+                    }
                 }
             }
 
