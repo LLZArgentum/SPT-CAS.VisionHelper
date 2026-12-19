@@ -135,6 +135,8 @@ namespace CAS.VisionHelper.Client
         private float _enemyManualAt = -10f;
         private float _itemTickAt = -10f;
         private float _itemManualAt = -10f;
+        private float _locTickAt = -10f;
+        private float _locManualAt = -10f;
 
         /// <summary>配置界面打开时调用：把 F8 的临时开关恢复到"开"，避免标记处于关闭状态让人误以为失灵。</summary>
         internal static void EnsureMarkerVisible()
@@ -818,7 +820,7 @@ namespace CAS.VisionHelper.Client
                 EFT.Interactive.ExitTriggerSettings settings = point.Settings;
                 if (settings != null && !string.IsNullOrEmpty(settings.Name))
                 {
-                    return Sanitize(settings.Name);
+                    return Sanitize(LocalizeGameText(settings.Name));
                 }
             }
             catch
@@ -830,7 +832,7 @@ namespace CAS.VisionHelper.Client
             {
                 if (!string.IsNullOrEmpty(point.Description))
                 {
-                    return Sanitize(point.Description);
+                    return Sanitize(LocalizeGameText(point.Description));
                 }
             }
             catch
@@ -839,6 +841,33 @@ namespace CAS.VisionHelper.Client
             }
 
             return "撤离点";
+        }
+
+        /// <summary>
+        /// 用游戏本地化表把撤离点 / 转移点的名称键（如 "Gate 3"、"FAC_TRANSIT_12"）翻成当前语言。
+        /// 键不存在或本地化异常时原样返回，不会丢名称。
+        /// </summary>
+        private static string LocalizeGameText(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return key;
+            }
+
+            try
+            {
+                string localized = key.Localized();
+                if (!string.IsNullOrEmpty(localized))
+                {
+                    return localized;
+                }
+            }
+            catch
+            {
+                // 忽略，退回原名
+            }
+
+            return key;
         }
 
         /// <summary>
@@ -960,12 +989,12 @@ namespace CAS.VisionHelper.Client
                 {
                     if (!string.IsNullOrEmpty(point.parameters.name))
                     {
-                        return Sanitize(point.parameters.name);
+                        return Sanitize(LocalizeGameText(point.parameters.name));
                     }
 
                     if (!string.IsNullOrEmpty(point.parameters.description))
                     {
-                        return Sanitize(point.parameters.description);
+                        return Sanitize(LocalizeGameText(point.parameters.description));
                     }
                 }
             }
@@ -978,7 +1007,7 @@ namespace CAS.VisionHelper.Client
             {
                 if (!string.IsNullOrEmpty(point.Description))
                 {
-                    return Sanitize(point.Description);
+                    return Sanitize(LocalizeGameText(point.Description));
                 }
             }
             catch
@@ -2218,6 +2247,8 @@ namespace CAS.VisionHelper.Client
             {
                 _locRefreshAt = now;
                 _locActivated = true;
+                _locTickAt = now;
+                _locManualAt = now;
                 VisionHelperPlugin.Logger?.LogDebug("[标记] 地点强制刷新：" + refreshKey);
             }
 
@@ -2246,6 +2277,7 @@ namespace CAS.VisionHelper.Client
                 if (now - _locRefreshAt >= period)
                 {
                     _locRefreshAt = now;
+                    _locTickAt = now;
                 }
             }
 
@@ -2599,13 +2631,14 @@ namespace CAS.VisionHelper.Client
             }
         }
 
-        /// <summary>右下角刷新状态：敌人一行、物品一行；未开启跟踪的那一侧显示红色 ✗。</summary>
+        /// <summary>右下角刷新状态：敌人 / 物品 / 地点各一行；未开启跟踪的那一侧显示红色 ✗。</summary>
         private void DrawRefreshHud()
         {
             bool enemyOn = Settings.EnemyMarkersEnabled != null && Settings.EnemyMarkersEnabled.Value;
             bool itemOn = Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value;
+            bool locationOn = Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value;
 
-            if (!enemyOn && !itemOn)
+            if (!enemyOn && !itemOn && !locationOn)
             {
                 return;
             }
@@ -2635,6 +2668,15 @@ namespace CAS.VisionHelper.Client
                 DrawHudRow(right, bottom - rowH * (index + 1) - rowGap * index, rowH, "person.png",
                     config.TrackRefresh, EnemyPageConfig.NormalizeMode(config.RefreshMode),
                     Mathf.Clamp(config.RefreshSeconds, 1f, 100f), _refreshAt, _enemyTickAt, _enemyManualAt);
+                index++;
+            }
+
+            if (locationOn)
+            {
+                PlacePageConfig config = PlacePageConfig.Current;
+                DrawHudRow(right, bottom - rowH * (index + 1) - rowGap * index, rowH, "flag.png",
+                    config.TrackRefresh, EnemyPageConfig.NormalizeMode(config.RefreshMode),
+                    config.EffectivePeriod, _locRefreshAt, _locTickAt, _locManualAt);
             }
         }
 

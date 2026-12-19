@@ -31,6 +31,9 @@ namespace CAS.VisionHelper.Client
 
         public string Fade { get; set; } = "从不";
 
+        /// <summary>右下角刷新状态 HUD 是否跟踪本页的刷新节拍。</summary>
+        public bool TrackRefresh { get; set; } = true;
+
         /// <summary>临时路径点热键：按一次记录/更新到脚下（只保留最新一个）。</summary>
         public string TempWaypointHotkey { get; set; } = "F7";
 
@@ -55,7 +58,7 @@ namespace CAS.VisionHelper.Client
         /// <summary>撤离点不可用（缺少条件 / 未开放）时的颜色。</summary>
         public string ExtractUnavailableColor { get; set; } = "#FF6B6B";
 
-        public string TransitAvailableColor { get; set; } = "#4CC3FF";
+        public string TransitAvailableColor { get; set; } = "#FF9F43";
 
         public string TransitUnavailableColor { get; set; } = "#8A8F98";
 
@@ -108,7 +111,7 @@ namespace CAS.VisionHelper.Client
 
         internal Color TransitAvailableColorValue
         {
-            get { return ParseColor(TransitAvailableColor, new Color(0.30f, 0.76f, 1f)); }
+            get { return ParseColor(TransitAvailableColor, new Color(1f, 0.624f, 0.263f)); }
         }
 
         internal Color TransitUnavailableColorValue

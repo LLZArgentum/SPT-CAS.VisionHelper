@@ -48,7 +48,7 @@ namespace CAS.VisionHelper.Client
             // 底部内容区：超出窗口时滚动
             float absTop = y + U(206f);
             const float rowH = 40f;
-            float refreshRows = _placeRefreshExpanded ? U(28f) * 4f : 0f;
+            float refreshRows = _placeRefreshExpanded ? U(28f) * 5f : 0f;
             float presetRows = _placePresetExpanded ? U(42f) * 5f : 0f;
             float contentHeight = U(rowH) + U(38f) + refreshRows + U(8f) + U(40f) + U(40f)
                                   + U(44f) + U(40f) + presetRows + U(36f);
@@ -60,7 +60,7 @@ namespace CAS.VisionHelper.Client
 
             float rowY = y + U(206f);
             float refreshY = rowY + U(40f);
-            float afterRefresh = refreshY + U(38f) + (_placeRefreshExpanded ? U(28f) * 4f : 0f);
+            float afterRefresh = refreshY + U(38f) + (_placeRefreshExpanded ? U(28f) * 5f : 0f);
             float distY = afterRefresh + U(8f);
             float occY = distY + U(40f);
             float preciseY = occY + U(40f);
@@ -418,6 +418,23 @@ namespace CAS.VisionHelper.Client
                 },
                 option => !(option == "短周期" && currentPeriod <= 5f),
                 !periodDisabled);
+
+            row += U(28f);
+            SubRowLabel(x, row, "启用刷新跟踪", on ? TextPrimary : Dim(TextPrimary));
+
+            var trackRow = new Rect(_window.x + W - RightPad - U(44f), row - U(2f), U(44f), U(24f));
+            if (ToggleSwitch("placeTrackRefresh", trackRow, config.TrackRefresh, !on || _closing))
+            {
+                bool oldTrack = config.TrackRefresh;
+                RecordUndo(() =>
+                {
+                    config.TrackRefresh = oldTrack;
+                    config.Save();
+                });
+
+                config.TrackRefresh = !oldTrack;
+                config.Save();
+            }
         }
 
         /// <summary>

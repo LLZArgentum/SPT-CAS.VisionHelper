@@ -18,13 +18,26 @@ namespace CAS.VisionHelper.Client
             Texture2D icon = ResolveStyleIcon(target);
             // 图标贴图自带留白，放大到视觉高度与倒三角相当
             bool isLocation = target.Location != LocationKind.None;
+            Texture2D locationIcon = ResolveLocationIcon(target);
             float markerH = icon != null || isLocation ? size * 1.5f : size;
             float topY = tipY - markerH;
 
             Color tint = target.Color;
             tint.a = opacity;
 
-            if (isLocation)
+            if (locationIcon != null)
+            {
+                float w = markerH;
+
+                GUI.color = new Color(0f, 0f, 0f, 0.75f * opacity);
+                GUI.DrawTexture(new Rect(sx - w * 0.5f - 1.5f, topY - 1.5f, w + 3f, w + 3f), locationIcon);
+
+                GUI.color = tint;
+                GUI.DrawTexture(new Rect(sx - w * 0.5f, topY, w, w), locationIcon);
+
+                GUI.color = Color.white;
+            }
+            else if (isLocation)
             {
                 DrawLocationGlyph(target, sx, topY, markerH, tint, opacity);
             }
@@ -122,8 +135,29 @@ namespace CAS.VisionHelper.Client
         }
 
         /// <summary>
+        /// 撤离点 / 转移点使用"安全出口"图标（门框 + 奔跑小人）；贴图缺失时回退到字形。
+        /// 任务地点（X）与路径点（&gt;）仍走字形。
+        /// </summary>
+        private static Texture2D ResolveLocationIcon(TargetInfo target)
+        {
+            if (target == null || (target.Location != LocationKind.Extract && target.Location != LocationKind.Transit))
+            {
+                return null;
+            }
+
+            try
+            {
+                return UiTextures.FromResource("exit.png");
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// 地点标记：用字母/符号代替三角与类型图标。
-        /// X = 任务地点、E = 撤离点、T = 转移点、&gt; = 路径点（与配置页预览一致）。
+        /// X = 任务地点、E = 撤离点（贴图缺失回退）、T = 转移点（回退）、&gt; = 路径点。
         /// </summary>
         private static void DrawLocationGlyph(TargetInfo target, float sx, float topY, float markerH,
             Color tint, float opacity)
