@@ -60,6 +60,7 @@ namespace CAS.VisionHelper.Client
         private bool _loggedFirstDraw;
         private bool _loggedNoWorld;
         private bool _loggedQuestScan;
+        private readonly HashSet<string> _unmatchedQuestItemTemplates = new HashSet<string>(StringComparer.Ordinal);
 
         private static float _lastErrorAt;
         private static GUIStyle _hudStyle;
@@ -422,6 +423,7 @@ namespace CAS.VisionHelper.Client
                 _tempWaypoint = Vector3.zero;
                 _hasTempWaypoint = false;
                 _loggedDeadSkip = false;
+                _unmatchedQuestItemTemplates.Clear();
                 _transitCache = null;
                 _nextTransitScanAt = 0f;
                 _perfWindowStart = -1f;
@@ -1563,13 +1565,17 @@ namespace CAS.VisionHelper.Client
                     seen++;
 
                     QuestItemOwnerInfo owner = null;
-                    if (itemQuestMap != null)
+                    string lootTemplateId = SafeLootTemplateId(loot);
+                    if (itemQuestMap != null && !string.IsNullOrEmpty(lootTemplateId))
                     {
-                        string templateId = SafeLootTemplateId(loot);
-                        if (!string.IsNullOrEmpty(templateId))
-                        {
-                            itemQuestMap.TryGetValue(templateId, out owner);
-                        }
+                        itemQuestMap.TryGetValue(lootTemplateId, out owner);
+                    }
+
+                    if (owner == null && _unmatchedQuestItemTemplates.Add(lootTemplateId ?? "?")
+                        && _unmatchedQuestItemTemplates.Count <= 6)
+                    {
+                        VisionHelperPlugin.Logger?.LogInfo(
+                            $"{Tag} [任务物品] 未匹配归属：{name} template={lootTemplateId ?? "null"}");
                     }
 
                     bool storyItem = owner != null && owner.Story;
