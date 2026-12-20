@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 namespace CAS.VisionHelper.Client
@@ -49,7 +49,7 @@ namespace CAS.VisionHelper.Client
             float absTop = y + U(206f);
             const float rowH = 40f;
             float refreshRows = _placeRefreshExpanded ? U(28f) * 5f : 0f;
-            float presetRows = _placePresetExpanded ? U(42f) * 5f : 0f;
+            float presetRows = _placePresetExpanded ? U(42f) * 6f : 0f;
             float contentHeight = U(rowH) + U(38f) + refreshRows + U(8f) + U(40f) + U(40f)
                                   + U(44f) + U(40f) + presetRows + U(36f);
 
@@ -65,8 +65,9 @@ namespace CAS.VisionHelper.Client
             float occY = distY + U(40f);
             float preciseY = occY + U(40f);
             float sectionY = preciseY + U(44f);
-            float questY = sectionY + U(40f);
-            float extractY = questY + U(42f);
+            float storyQuestY = sectionY + U(40f);
+            float sideQuestY = storyQuestY + U(42f);
+            float extractY = sideQuestY + U(42f);
             float transitY = extractY + U(42f);
             float waypointY = transitY + U(42f);
             float tempY = waypointY + U(42f);
@@ -142,8 +143,34 @@ namespace CAS.VisionHelper.Client
                 return;
             }
 
-            // 任务地点
-            DrawPlaceTypeRow(x, questY, "任务地点", "标记进行中任务要求到达或行动的地点", on,
+            // 主线剧情任务地点
+            DrawPlaceTypeRow(x, storyQuestY, "主线剧情任务地点", "标记主线剧情要求到达或行动的地点", on,
+                config.StoryQuestEnabled,
+                v =>
+                {
+                    bool oldValue = config.StoryQuestEnabled;
+                    RecordUndo(() =>
+                    {
+                        config.StoryQuestEnabled = oldValue;
+                        config.Save();
+                    });
+                    config.StoryQuestEnabled = v;
+                    config.Save();
+                },
+                "主线剧情任务地点颜色",
+                new ColorPair
+                {
+                    GetA = () => config.StoryQuestColorValue,
+                    GetU = null,
+                    OpenA = () => OpenColorModalFor("主线剧情任务地点颜色", config.StoryQuestColor,
+                        () => config.StoryQuestColor,
+                        hex => { config.StoryQuestColor = hex; config.Save(); }),
+                    OpenU = null
+                },
+                null);
+
+            // 支线任务地点
+            DrawPlaceTypeRow(x, sideQuestY, "支线任务地点", "标记支线任务要求到达或行动的地点", on,
                 config.QuestEnabled,
                 v =>
                 {
@@ -156,12 +183,12 @@ namespace CAS.VisionHelper.Client
                     config.QuestEnabled = v;
                     config.Save();
                 },
-                "任务地点颜色",
+                "支线任务地点颜色",
                 new ColorPair
                 {
                     GetA = () => config.QuestColorValue,
                     GetU = null,
-                    OpenA = () => OpenColorModalFor("任务地点颜色", config.QuestColor,
+                    OpenA = () => OpenColorModalFor("支线任务地点颜色", config.QuestColor,
                         () => config.QuestColor,
                         hex => { config.QuestColor = hex; config.Save(); }),
                     OpenU = null
@@ -661,7 +688,7 @@ namespace CAS.VisionHelper.Client
 
             bool[] visible =
             {
-                config.QuestEnabled,
+                config.QuestEnabled || config.StoryQuestEnabled,
                 config.ExtractEnabled,
                 config.TransitEnabled,
                 config.WaypointEnabled

@@ -459,7 +459,7 @@ namespace CAS.VisionHelper.Client
             {
                 PlacePageConfig place = PlacePageConfig.Current;
 
-                if (place.QuestEnabled)
+                if (place.QuestEnabled || place.StoryQuestEnabled)
                 {
                     RefreshQuestLocations(me, mePos);
                 }
@@ -536,11 +536,17 @@ namespace CAS.VisionHelper.Client
                     continue;
                 }
 
+                bool storyPlace = placement.Story;
+                if (storyPlace ? !place.StoryQuestEnabled : !place.QuestEnabled)
+                {
+                    continue;
+                }
+
                 string questName = placement.QuestName;
                 string info = placement.Info;
 
                 // 同一任务可能有多个地点（不同区域 / 多条条件指向同一位置），按"任务名 + 位置"去重
-                string dedupeKey = questName + "@" +
+                string dedupeKey = (storyPlace ? "story|" : "side|") + questName + "@" +
                                    Mathf.RoundToInt(position.x / 2f) + "," +
                                    Mathf.RoundToInt(position.y / 2f) + "," +
                                    Mathf.RoundToInt(position.z / 2f);
@@ -570,7 +576,7 @@ namespace CAS.VisionHelper.Client
                 entry.Location = LocationKind.Quest;
                 entry.LocationAvailable = true;
                 entry.Kind = FactionKind.Other;
-                entry.Color = place.QuestColorValue;
+                entry.Color = storyPlace ? place.StoryQuestColorValue : place.QuestColorValue;
                 entry.FactionLabel = string.Empty;
                 entry.Name = questName;
                 entry.Info = info;

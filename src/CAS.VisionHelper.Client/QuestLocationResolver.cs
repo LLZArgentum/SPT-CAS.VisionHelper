@@ -11,6 +11,7 @@ namespace CAS.VisionHelper.Client
         internal string QuestId;
         internal string QuestName;
         internal string Info;
+        internal bool Story;
         internal string ZoneId;
         internal string ConditionId;
         internal Transform Anchor;
@@ -49,6 +50,7 @@ namespace CAS.VisionHelper.Client
             internal string QuestId;
             internal string QuestName;
             internal string Info;
+            internal bool Story;
             internal string ZoneId;
             internal string ConditionId;
         }
@@ -59,6 +61,10 @@ namespace CAS.VisionHelper.Client
         private static bool _hasWorld;
         private static Dictionary<string, string> _chapterMap;
         private static int _chapterCount;
+        private static int _templateCount;
+        private static Dictionary<string, string> _zoneChapterMap;
+        private static Dictionary<string, string> _conditionChapterMap;
+        private static Dictionary<string, QuestItemOwnerInfo> _globalItemMap;
         private static Dictionary<string, List<Transform>> _zoneIndex;
         private static int _triggerCount;
         private static int _questObjectCount;
@@ -79,6 +85,10 @@ namespace CAS.VisionHelper.Client
             _worldId = worldId;
             _chapterMap = null;
             _chapterCount = 0;
+            _templateCount = 0;
+            _zoneChapterMap = null;
+            _conditionChapterMap = null;
+            _globalItemMap = null;
             _zoneIndex = null;
             _triggerCount = 0;
             _questObjectCount = 0;
@@ -195,6 +205,7 @@ namespace CAS.VisionHelper.Client
                         QuestId = task.QuestId,
                         QuestName = task.QuestName,
                         Info = task.Info,
+                        Story = task.Story,
                         ZoneId = task.ZoneId,
                         ConditionId = task.ConditionId,
                         Anchor = anchor,
@@ -204,12 +215,14 @@ namespace CAS.VisionHelper.Client
             }
 
             _placements = placements;
-            _itemQuestMap = itemMap;
+            Dictionary<string, QuestItemOwnerInfo> finalItemMap =
+                _globalItemMap != null && _globalItemMap.Count > 0 ? _globalItemMap : itemMap;
+            _itemQuestMap = finalItemMap;
 
             string signature = activeQuests + "|" + conditionTotal + "|" + raw.Count + "|" + placements.Count
                                + "|" + _triggerCount + "|" + _questObjectCount + "|" + (keysSample ?? string.Empty)
-                               + "|" + chapterCount + "|" + storyQuests + "|" + itemMap.Count
-                               + "|" + string.Join(",", unresolved);
+                               + "|" + chapterCount + "|" + storyQuests + "|" + finalItemMap.Count
+                               + "|" + _templateCount + "|" + string.Join(",", unresolved);
             if (signature != _lastDiagSignature && (activeQuests > 0 || raw.Count > 0))
             {
                 _lastDiagSignature = signature;
@@ -219,9 +232,9 @@ namespace CAS.VisionHelper.Client
                       + (unresolved.Count > 8 ? " 等" : string.Empty);
                 VisionHelperPlugin.Logger?.LogInfo(
                     $"[任务地点] 进行中任务={activeQuests} 剧情任务={storyQuests} 章节={chapterCount} " +
-                    $"条件总数={conditionTotal} 地点条件={zoneConditionCount} " +
+                    $"模板={_templateCount} 条件总数={conditionTotal} 地点条件={zoneConditionCount} " +
                     $"区域={raw.Count} 触发器={_triggerCount} 任务对象={_questObjectCount} 标记={placements.Count} " +
-                    $"物品映射={itemMap.Count} 条件键={keysSample ?? "无"} 未匹配={unresolvedText}");
+                    $"物品映射={finalItemMap.Count} 条件键={keysSample ?? "无"} 未匹配={unresolvedText}");
             }
         }
 
@@ -338,18 +351,39 @@ namespace CAS.VisionHelper.Client
                 activeQuests++;
                 string questId = SafeQuestId(quest);
                 string ownName = ResolveOwnQuestName(quest);
+                EFT.Quests.QuestTemplate template = null;
+                try
+                {
+                    template = quest.Template;
+                }
+                catch
+                {
+                    template = null;
+                }
+
                 bool isStory = IsStoryQuest(quest, chapterMap, questId) || IsStoryTrader(quest);
+
+                string chapterName = null;
+                if (!string.IsNullOrEmpty(questId))
+                {
+                    chapterMap.TryGetValue(questId, out chapterName);
+                }
+
+                // 章节触发类任务（用于开启章节 / 触发入口）：通过共享区域或条件 ID 反查所属章节
+                if (string.IsNullOrEmpty(chapterName) && isStory)
+                {
+                    chapterName = LookupChapterHint(template, quest);
+                }
+
+                if (!string.IsNullOrEmpty(chapterName))
+                {
+                    isStory = true;
+                }
 
                 string displayName;
                 if (isStory)
                 {
                     storyQuests++;
-                    string chapterName = null;
-                    if (!string.IsNullOrEmpty(questId))
-                    {
-                        chapterMap.TryGetValue(questId, out chapterName);
-                    }
-
                     if (!string.IsNullOrEmpty(chapterName))
                     {
                         displayName = chapterName;
@@ -370,7 +404,6 @@ namespace CAS.VisionHelper.Client
 
                 var seenConditions = new HashSet<string>(StringComparer.Ordinal);
                 var sections = new List<EFT.Quests.ConditionCollection>(2);
-                EFT.Quests.QuestTemplate template = null;
 
                 // 1) 首选：任务模板的条件表（按状态段存放：AvailableForStart / AvailableForFinish ...）
                 string templateKeys = null;
@@ -487,6 +520,8 @@ namespace CAS.VisionHelper.Client
 
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
             int count = 0;
+            var templateList = new List<EFT.Quests.QuestTemplate>(512);
+            var templateById = new Dictionary<string, EFT.Quests.QuestTemplate>(StringComparer.Ordinal);
 
             // 1) 从全部任务模板构建章节映射（不依赖章节任务是否已开始 / 是否在 QuestBook 列表中）
             try
@@ -494,44 +529,51 @@ namespace CAS.VisionHelper.Client
                 EFT.Quests.ConditionalTemplatesStorage storage = EFT.Quests.ConditionalTemplatesStorage.Instance;
                 if (storage != null)
                 {
-                    Il2CppSystem.Collections.Generic.IReadOnlyCollection<EFT.Quests.QuestTemplate> templates =
-                        storage.GetAllQuestTemplates();
-                    if (templates != null)
-                    {
-                        var list = new List<EFT.Quests.QuestTemplate>(256);
-                        var byId = new Dictionary<string, EFT.Quests.QuestTemplate>(StringComparer.Ordinal);
-                        var enumerator = templates.GetEnumerator();
-                        while (enumerator != null && enumerator.MoveNext())
-                        {
-                            EFT.Quests.QuestTemplate t = enumerator.Current;
-                            if (t == null || string.IsNullOrEmpty(t.Id))
-                            {
-                                continue;
-                            }
+                    AppendTemplates(storage.GlobalQuestTemplates, templateList, templateById);
 
-                            list.Add(t);
-                            if (!byId.ContainsKey(t.Id))
+                    try
+                    {
+                        Il2CppSystem.Collections.Generic.Dictionary<string, EFT.Quests.QuestTemplatesCollection> profiles =
+                            storage._profileQuestTemplates;
+                        if (profiles != null)
+                        {
+                            foreach (Il2CppSystem.Collections.Generic.KeyValuePair<string, EFT.Quests.QuestTemplatesCollection> pair in profiles)
                             {
-                                byId[t.Id] = t;
+                                AppendTemplates(pair.Value, templateList, templateById);
                             }
                         }
+                    }
+                    catch
+                    {
+                        // 忽略
+                    }
 
-                        for (int i = 0; i < list.Count; i++)
+                    // 直接访问 _templates 失败时再退回 API
+                    if (templateList.Count == 0)
+                    {
+                        try
                         {
-                            EFT.Quests.QuestTemplate chapter = list[i];
-                            if (!chapter.IsMainQuest)
+                            Il2CppSystem.Collections.Generic.IReadOnlyCollection<EFT.Quests.QuestTemplate> templates =
+                                storage.GetAllQuestTemplates();
+                            if (templates != null)
                             {
-                                continue;
-                            }
+                                var enumerator = templates.GetEnumerator();
+                                while (enumerator != null && enumerator.MoveNext())
+                                {
+                                    EFT.Quests.QuestTemplate t = enumerator.Current;
+                                    if (t == null || string.IsNullOrEmpty(t.Id) || templateById.ContainsKey(t.Id))
+                                    {
+                                        continue;
+                                    }
 
-                            string chapterName = ResolveTemplateOwnName(chapter, chapter.Id);
-                            if (string.IsNullOrEmpty(chapterName) || !LooksLikeChapterTemplate(chapter))
-                            {
-                                continue;
+                                    templateById[t.Id] = t;
+                                    templateList.Add(t);
+                                }
                             }
-
-                            count++;
-                            MapChapterTargets(chapter, chapterName, byId, map);
+                        }
+                        catch
+                        {
+                            // 忽略
                         }
                     }
                 }
@@ -539,6 +581,26 @@ namespace CAS.VisionHelper.Client
             catch (Exception ex)
             {
                 VisionHelperPlugin.Logger?.LogDebug("[任务地点] 扫描任务模板失败：" + ex.Message);
+            }
+
+            _templateCount = templateList.Count;
+
+            for (int i = 0; i < templateList.Count; i++)
+            {
+                EFT.Quests.QuestTemplate chapter = templateList[i];
+                if (!chapter.IsMainQuest && !HasChapterIcon(chapter))
+                {
+                    continue;
+                }
+
+                string chapterName = ResolveTemplateOwnName(chapter, chapter.Id);
+                if (string.IsNullOrEmpty(chapterName) || !LooksLikeChapterTemplate(chapter))
+                {
+                    continue;
+                }
+
+                count++;
+                MapChapterTargets(chapter, chapterName, templateById, map);
             }
 
             // 2) 运行时章节对象补充（含特殊包含 / 变体）
@@ -594,10 +656,558 @@ namespace CAS.VisionHelper.Client
                 }
             }
 
+            // 3) 区域 / 条件 → 章节 反查表（用于章节触发任务、隐藏前置任务）
+            var zoneHints = new Dictionary<string, string>(StringComparer.Ordinal);
+            var conditionHints = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < templateList.Count; i++)
+            {
+                EFT.Quests.QuestTemplate t = templateList[i];
+                string chapterName;
+                if (!map.TryGetValue(t.Id, out chapterName) || string.IsNullOrEmpty(chapterName))
+                {
+                    continue;
+                }
+
+                ScanChapterHints(t, chapterName, zoneHints, conditionHints);
+            }
+
+            _zoneChapterMap = zoneHints;
+            _conditionChapterMap = conditionHints;
+
+            // 4) 全局物品归属映射（不依赖任务是否已开始；任务物品在章节开始前刷新也能正确分类）
+            var itemMap = new Dictionary<string, QuestItemOwnerInfo>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < templateList.Count; i++)
+            {
+                EFT.Quests.QuestTemplate t = templateList[i];
+                string id = t.Id;
+                if (string.IsNullOrEmpty(id))
+                {
+                    continue;
+                }
+
+                bool story = t.IsMainQuest
+                             || map.ContainsKey(id)
+                             || string.Equals(t.TraderId, StoryTraderId, StringComparison.Ordinal);
+                string displayName = null;
+                string chapterName;
+                if (map.TryGetValue(id, out chapterName) && !string.IsNullOrEmpty(chapterName))
+                {
+                    displayName = chapterName;
+                    story = true;
+                }
+                else if (story)
+                {
+                    displayName = LookupChapterHint(t, null);
+                    if (!string.IsNullOrEmpty(displayName))
+                    {
+                        // 命中章节提示
+                    }
+                    else
+                    {
+                        displayName = ResolveTemplateOwnName(t, id);
+                    }
+
+                    if (string.IsNullOrEmpty(displayName))
+                    {
+                        displayName = "主线剧情";
+                    }
+                }
+                else
+                {
+                    displayName = ResolveTemplateOwnName(t, id);
+                    if (string.IsNullOrEmpty(displayName))
+                    {
+                        displayName = "支线任务";
+                    }
+                }
+
+                try
+                {
+                    var allSections = new List<EFT.Quests.ConditionCollection>(4);
+                    GatherAllSections(t.Conditions, allSections);
+                    for (int sc = 0; sc < allSections.Count; sc++)
+                    {
+                        EFT.Quests.ConditionCollection collection = allSections[sc];
+                        int conditionCount = SafeCount(collection);
+                        for (int k = 0; k < conditionCount; k++)
+                        {
+                            EFT.Quests.Condition condition = collection[k];
+                            RecordItemQuestDeep(condition, displayName, story, itemMap, 0);
+                        }
+                    }
+                }
+                catch
+                {
+                    // 忽略单个模板的映射失败
+                }
+            }
+
+            _globalItemMap = itemMap;
             _chapterMap = map;
             _chapterCount = count;
             chapterCount = count;
             return map;
+        }
+
+        private static bool HasChapterIcon(EFT.Quests.QuestTemplate template)
+        {
+            if (template == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                string url = template.IconURL;
+                return !string.IsNullOrEmpty(url)
+                       && url.IndexOf("chapters_icon", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void AppendTemplates(EFT.Quests.QuestTemplatesCollection collection,
+            List<EFT.Quests.QuestTemplate> list, Dictionary<string, EFT.Quests.QuestTemplate> byId)
+        {
+            if (collection == null)
+            {
+                return;
+            }
+
+            Il2CppSystem.Collections.Generic.List<EFT.Quests.QuestTemplate> items = null;
+            try
+            {
+                items = collection._templates;
+            }
+            catch
+            {
+                items = null;
+            }
+
+            if (items == null)
+            {
+                return;
+            }
+
+            int count;
+            try
+            {
+                count = items.Count;
+            }
+            catch
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                EFT.Quests.QuestTemplate t = null;
+                try
+                {
+                    t = items[i];
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (t == null || string.IsNullOrEmpty(t.Id) || byId.ContainsKey(t.Id))
+                {
+                    continue;
+                }
+
+                byId[t.Id] = t;
+                list.Add(t);
+            }
+        }
+
+        private static void ScanChapterHints(EFT.Quests.QuestTemplate template, string chapterName,
+            Dictionary<string, string> zoneHints, Dictionary<string, string> conditionHints)
+        {
+            try
+            {
+                var sections = new List<EFT.Quests.ConditionCollection>(4);
+                GatherAllSections(template.Conditions, sections);
+                for (int s = 0; s < sections.Count; s++)
+                {
+                    EFT.Quests.ConditionCollection collection = sections[s];
+                    int count = SafeCount(collection);
+                    for (int i = 0; i < count; i++)
+                    {
+                        EFT.Quests.Condition c = null;
+                        try
+                        {
+                            c = collection[i];
+                        }
+                        catch
+                        {
+                            c = null;
+                        }
+
+                        ScanChapterHintCondition(c, chapterName, zoneHints, conditionHints, 0);
+                    }
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+        }
+
+        private static void ScanChapterHintCondition(EFT.Quests.Condition condition, string chapterName,
+            Dictionary<string, string> zoneHints, Dictionary<string, string> conditionHints, int depth)
+        {
+            if (condition == null || depth > 5)
+            {
+                return;
+            }
+
+            string conditionId = SafeConditionKey(condition);
+            if (!string.IsNullOrEmpty(conditionId) && !conditionHints.ContainsKey(conditionId))
+            {
+                conditionHints[conditionId] = chapterName;
+            }
+
+            try
+            {
+                EFT.Quests.ConditionVisitPlace visit = condition.TryCast<EFT.Quests.ConditionVisitPlace>();
+                if (visit != null && !string.IsNullOrEmpty(visit.target) && !zoneHints.ContainsKey(visit.target))
+                {
+                    zoneHints[visit.target] = chapterName;
+                }
+
+                EFT.Quests.ConditionLocationTrigger trigger = condition.TryCast<EFT.Quests.ConditionLocationTrigger>();
+                if (trigger != null && !string.IsNullOrEmpty(trigger.target) && !zoneHints.ContainsKey(trigger.target))
+                {
+                    zoneHints[trigger.target] = chapterName;
+                }
+
+                EFT.Quests.ConditionLeaveItemAtLocation leave = condition.TryCast<EFT.Quests.ConditionLeaveItemAtLocation>();
+                if (leave != null && leave.zoneIds != null)
+                {
+                    int length = leave.zoneIds.Length;
+                    for (int i = 0; i < length; i++)
+                    {
+                        string zoneId = leave.zoneIds[i];
+                        if (!string.IsNullOrEmpty(zoneId) && !zoneHints.ContainsKey(zoneId))
+                        {
+                            zoneHints[zoneId] = chapterName;
+                        }
+                    }
+                }
+
+                EFT.Quests.ConditionPlaceBeacon beacon = condition.TryCast<EFT.Quests.ConditionPlaceBeacon>();
+                if (beacon != null && beacon.zoneIds != null)
+                {
+                    int length = beacon.zoneIds.Length;
+                    for (int i = 0; i < length; i++)
+                    {
+                        string zoneId = beacon.zoneIds[i];
+                        if (!string.IsNullOrEmpty(zoneId) && !zoneHints.ContainsKey(zoneId))
+                        {
+                            zoneHints[zoneId] = chapterName;
+                        }
+                    }
+                }
+
+                EFT.Quests.ConditionInZone inZone = condition.TryCast<EFT.Quests.ConditionInZone>();
+                if (inZone != null && inZone.zoneIds != null)
+                {
+                    int length = inZone.zoneIds.Length;
+                    for (int i = 0; i < length; i++)
+                    {
+                        string zoneId = inZone.zoneIds[i];
+                        if (!string.IsNullOrEmpty(zoneId) && !zoneHints.ContainsKey(zoneId))
+                        {
+                            zoneHints[zoneId] = chapterName;
+                        }
+                    }
+                }
+
+                EFT.Quests.ConditionCounterCreator counter = condition.TryCast<EFT.Quests.ConditionCounterCreator>();
+                if (counter != null)
+                {
+                    TraverseHintCollection(counter.Conditions, chapterName, zoneHints, conditionHints, depth + 1);
+                }
+
+                TraverseHintCollection(condition.ChildConditions, chapterName, zoneHints, conditionHints, depth + 1);
+            }
+            catch
+            {
+                // 忽略
+            }
+        }
+
+        private static void TraverseHintCollection(Diz.Binding.BindableList<EFT.Quests.Condition> collection,
+            string chapterName, Dictionary<string, string> zoneHints, Dictionary<string, string> conditionHints,
+            int depth)
+        {
+            if (collection == null)
+            {
+                return;
+            }
+
+            int count;
+            try
+            {
+                count = collection.Count;
+            }
+            catch
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                EFT.Quests.Condition child = null;
+                try
+                {
+                    child = collection[i];
+                }
+                catch
+                {
+                    continue;
+                }
+
+                ScanChapterHintCondition(child, chapterName, zoneHints, conditionHints, depth);
+            }
+        }
+
+        /// <summary>根据任务自身的条件（区域 / 共享条件 ID）反查所属章节。</summary>
+        private static string LookupChapterHint(EFT.Quests.QuestTemplate template, EFT.Quests.Quest quest)
+        {
+            string hinted = LookupChapterHintFromTemplate(template);
+            if (!string.IsNullOrEmpty(hinted))
+            {
+                return hinted;
+            }
+
+            if (quest != null)
+            {
+                try
+                {
+                    var sections = new List<EFT.Quests.ConditionCollection>(4);
+                    GatherAllSections(quest.Conditions, sections);
+                    for (int s = 0; s < sections.Count; s++)
+                    {
+                        EFT.Quests.ConditionCollection collection = sections[s];
+                        int count = SafeCount(collection);
+                        for (int i = 0; i < count; i++)
+                        {
+                            string found = LookupConditionChapterHint(collection[i], 0);
+                            if (!string.IsNullOrEmpty(found))
+                            {
+                                return found;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // 忽略
+                }
+            }
+
+            return null;
+        }
+
+        private static string LookupChapterHintFromTemplate(EFT.Quests.QuestTemplate template)
+        {
+            if (template == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var sections = new List<EFT.Quests.ConditionCollection>(4);
+                GatherAllSections(template.Conditions, sections);
+                for (int s = 0; s < sections.Count; s++)
+                {
+                    EFT.Quests.ConditionCollection collection = sections[s];
+                    int count = SafeCount(collection);
+                    for (int i = 0; i < count; i++)
+                    {
+                        string found = LookupConditionChapterHint(collection[i], 0);
+                        if (!string.IsNullOrEmpty(found))
+                        {
+                            return found;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            return null;
+        }
+
+        private static string LookupConditionChapterHint(EFT.Quests.Condition condition, int depth)
+        {
+            if (condition == null || depth > 5)
+            {
+                return null;
+            }
+
+            if (_conditionChapterMap != null)
+            {
+                string conditionId = SafeConditionKey(condition);
+                if (!string.IsNullOrEmpty(conditionId))
+                {
+                    string hinted;
+                    if (_conditionChapterMap.TryGetValue(conditionId, out hinted) && !string.IsNullOrEmpty(hinted))
+                    {
+                        return hinted;
+                    }
+                }
+            }
+
+            if (_zoneChapterMap != null)
+            {
+                try
+                {
+                    EFT.Quests.ConditionVisitPlace visit = condition.TryCast<EFT.Quests.ConditionVisitPlace>();
+                    if (visit != null)
+                    {
+                        string hinted = LookupZoneHint(visit.target);
+                        if (!string.IsNullOrEmpty(hinted))
+                        {
+                            return hinted;
+                        }
+                    }
+
+                    EFT.Quests.ConditionLocationTrigger trigger = condition.TryCast<EFT.Quests.ConditionLocationTrigger>();
+                    if (trigger != null)
+                    {
+                        string hinted = LookupZoneHint(trigger.target);
+                        if (!string.IsNullOrEmpty(hinted))
+                        {
+                            return hinted;
+                        }
+                    }
+
+                    EFT.Quests.ConditionLeaveItemAtLocation leave = condition.TryCast<EFT.Quests.ConditionLeaveItemAtLocation>();
+                    string zoneHit = LookupZoneHintArray(leave != null ? leave.zoneIds : null);
+                    if (!string.IsNullOrEmpty(zoneHit))
+                    {
+                        return zoneHit;
+                    }
+
+                    EFT.Quests.ConditionPlaceBeacon beacon = condition.TryCast<EFT.Quests.ConditionPlaceBeacon>();
+                    zoneHit = LookupZoneHintArray(beacon != null ? beacon.zoneIds : null);
+                    if (!string.IsNullOrEmpty(zoneHit))
+                    {
+                        return zoneHit;
+                    }
+
+                    EFT.Quests.ConditionInZone inZone = condition.TryCast<EFT.Quests.ConditionInZone>();
+                    zoneHit = LookupZoneHintArray(inZone != null ? inZone.zoneIds : null);
+                    if (!string.IsNullOrEmpty(zoneHit))
+                    {
+                        return zoneHit;
+                    }
+
+                    EFT.Quests.ConditionCounterCreator counter = condition.TryCast<EFT.Quests.ConditionCounterCreator>();
+                    if (counter != null)
+                    {
+                        string nested = TraverseConditionChapterHint(counter.Conditions, depth + 1);
+                        if (!string.IsNullOrEmpty(nested))
+                        {
+                            return nested;
+                        }
+                    }
+
+                    return TraverseConditionChapterHint(condition.ChildConditions, depth + 1);
+                }
+                catch
+                {
+                    // 忽略
+                }
+            }
+
+            return null;
+        }
+
+        private static string LookupZoneHintArray(Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray zoneIds)
+        {
+            if (zoneIds == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                int length = zoneIds.Length;
+                for (int i = 0; i < length; i++)
+                {
+                    string hinted = LookupZoneHint(zoneIds[i]);
+                    if (!string.IsNullOrEmpty(hinted))
+                    {
+                        return hinted;
+                    }
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            return null;
+        }
+
+        private static string LookupZoneHint(string zoneId)
+        {
+            if (_zoneChapterMap == null || string.IsNullOrEmpty(zoneId))
+            {
+                return null;
+            }
+
+            string hinted;
+            return _zoneChapterMap.TryGetValue(zoneId, out hinted) ? hinted : null;
+        }
+
+        private static string TraverseConditionChapterHint(Diz.Binding.BindableList<EFT.Quests.Condition> collection,
+            int depth)
+        {
+            if (collection == null || depth > 5)
+            {
+                return null;
+            }
+
+            int count;
+            try
+            {
+                count = collection.Count;
+            }
+            catch
+            {
+                return null;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                EFT.Quests.Condition child = null;
+                try
+                {
+                    child = collection[i];
+                }
+                catch
+                {
+                    continue;
+                }
+
+                string hinted = LookupConditionChapterHint(child, depth);
+                if (!string.IsNullOrEmpty(hinted))
+                {
+                    return hinted;
+                }
+            }
+
+            return null;
         }
 
         private static string ResolveTemplateOwnName(EFT.Quests.QuestTemplate template, string id)
@@ -1034,7 +1644,7 @@ namespace CAS.VisionHelper.Client
                 }
 
                 AddRaw(raw, ref zoneConditionCount, questId, questName, visit.target,
-                    BuildConditionInfo(quest, infoOwner, condition), conditionKey);
+                    BuildConditionInfo(quest, infoOwner, condition), conditionKey, isStory);
                 return;
             }
 
@@ -1047,7 +1657,7 @@ namespace CAS.VisionHelper.Client
                 }
 
                 AddRaw(raw, ref zoneConditionCount, questId, questName, trigger.target,
-                    BuildConditionInfo(quest, infoOwner, condition), conditionKey);
+                    BuildConditionInfo(quest, infoOwner, condition), conditionKey, isStory);
                 return;
             }
 
@@ -1061,7 +1671,7 @@ namespace CAS.VisionHelper.Client
                 }
 
                 string info = BuildConditionInfo(quest, infoOwner, condition);
-                AddZoneIds(raw, ref zoneConditionCount, questId, questName, leave.zoneIds, info, conditionKey);
+                AddZoneIds(raw, ref zoneConditionCount, questId, questName, isStory, leave.zoneIds, info, conditionKey);
                 return;
             }
 
@@ -1075,7 +1685,7 @@ namespace CAS.VisionHelper.Client
                 }
 
                 string info = BuildConditionInfo(quest, infoOwner, condition);
-                AddZoneIds(raw, ref zoneConditionCount, questId, questName, beacon.zoneIds, info, conditionKey);
+                AddZoneIds(raw, ref zoneConditionCount, questId, questName, isStory, beacon.zoneIds, info, conditionKey);
                 return;
             }
 
@@ -1084,7 +1694,7 @@ namespace CAS.VisionHelper.Client
             if (inZone != null)
             {
                 string info = BuildConditionInfo(quest, infoOwner, condition);
-                AddZoneIds(raw, ref zoneConditionCount, questId, questName, inZone.zoneIds, info, conditionKey);
+                AddZoneIds(raw, ref zoneConditionCount, questId, questName, isStory, inZone.zoneIds, info, conditionKey);
             }
         }
 
@@ -1243,6 +1853,12 @@ namespace CAS.VisionHelper.Client
                 return;
             }
 
+            // 最多合并两个归属名，避免共享物品把标题拉得过长
+            if (existing.Name.IndexOf(" / ", StringComparison.Ordinal) >= 0)
+            {
+                return;
+            }
+
             existing.Name = existing.Name + " / " + questName;
         }
 
@@ -1287,8 +1903,8 @@ namespace CAS.VisionHelper.Client
         }
 
         private static void AddZoneIds(List<RawTask> raw, ref int zoneConditionCount, string questId,
-            string questName, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray zoneIds, string info,
-            string conditionId)
+            string questName, bool isStory, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray zoneIds,
+            string info, string conditionId)
         {
             if (zoneIds == null)
             {
@@ -1322,12 +1938,12 @@ namespace CAS.VisionHelper.Client
                     continue;
                 }
 
-                AddRaw(raw, ref zoneConditionCount, questId, questName, zoneId, info, conditionId);
+                AddRaw(raw, ref zoneConditionCount, questId, questName, zoneId, info, conditionId, isStory);
             }
         }
 
         private static void AddRaw(List<RawTask> raw, ref int zoneConditionCount, string questId, string questName,
-            string zoneId, string info, string conditionId)
+            string zoneId, string info, string conditionId, bool isStory)
         {
             if (string.IsNullOrEmpty(zoneId))
             {
@@ -1340,6 +1956,7 @@ namespace CAS.VisionHelper.Client
                 QuestId = questId ?? string.Empty,
                 QuestName = questName ?? "任务地点",
                 Info = info ?? string.Empty,
+                Story = isStory,
                 ZoneId = zoneId,
                 ConditionId = conditionId ?? string.Empty
             });

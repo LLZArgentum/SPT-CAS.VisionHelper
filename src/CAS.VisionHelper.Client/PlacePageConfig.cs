@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -37,7 +37,10 @@ namespace CAS.VisionHelper.Client
         /// <summary>临时路径点热键：按一次记录/更新到脚下（只保留最新一个）。</summary>
         public string TempWaypointHotkey { get; set; } = "None";
 
-        /// <summary>任务地点：标记进行中任务要求到达 / 行动的指定地点。</summary>
+        /// <summary>主线剧情任务地点：标记主线剧情要求到达 / 行动的指定地点。</summary>
+        public bool StoryQuestEnabled { get; set; } = true;
+
+        /// <summary>支线任务地点：标记支线任务要求到达 / 行动的指定地点。</summary>
         public bool QuestEnabled { get; set; } = true;
 
         /// <summary>撤离点：可用状态（RegularMode / Countdown）的显示开关。</summary>
@@ -60,6 +63,10 @@ namespace CAS.VisionHelper.Client
 
         public string TempWaypointColor { get; set; } = "#FFD24C";
 
+        /// <summary>主线剧情任务地点颜色。</summary>
+        public string StoryQuestColor { get; set; } = "#FFB347";
+
+        /// <summary>支线任务地点颜色。</summary>
         public string QuestColor { get; set; } = "#B070FF";
 
         /// <summary>撤离点可用（RegularMode / Countdown）时的颜色。</summary>
@@ -102,6 +109,11 @@ namespace CAS.VisionHelper.Client
         internal float EffectiveDistance
         {
             get { return Mathf.Clamp(MaxDistance, 20f, 2000f); }
+        }
+
+        internal Color StoryQuestColorValue
+        {
+            get { return ParseColor(StoryQuestColor, new Color(1f, 0.70f, 0.28f)); }
         }
 
         internal Color QuestColorValue
