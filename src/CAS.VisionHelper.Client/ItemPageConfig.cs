@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Encodings.Web;
@@ -54,19 +54,19 @@ namespace CAS.VisionHelper.Client
         /// <summary>页面展示顺序（与草图一致）。</summary>
         internal static readonly string[] CategoryKeys =
         {
-            "RaidQuestItem", "FindInRaid", "Wishlist", "Kappa"
+            "StoryQuestItem", "SideQuestItem", "FindInRaid", "Wishlist", "Kappa"
         };
 
         /// <summary>重复归属时的优先级：前者覆盖后者。</summary>
         internal static readonly string[] CategoryPriority =
         {
-            "Kappa", "FindInRaid", "Wishlist", "RaidQuestItem"
+            "Kappa", "FindInRaid", "Wishlist", "StoryQuestItem", "SideQuestItem"
         };
 
-        /// <summary>当前只有"局内任务道具"可用，其余三类暂时关闭（界面置灰）。</summary>
+        /// <summary>当前只有主线 / 支线两类任务物品可用，其余类别暂时关闭（界面置灰）。</summary>
         internal static bool IsCategoryAvailable(string key)
         {
-            return key == "RaidQuestItem";
+            return key == "StoryQuestItem" || key == "SideQuestItem";
         }
 
         internal static readonly string[] SortModes =
@@ -78,8 +78,10 @@ namespace CAS.VisionHelper.Client
         {
             switch (key)
             {
-                case "RaidQuestItem":
-                    return "任务物品（局内任务道具）";
+                case "StoryQuestItem":
+                    return "主线剧情任务物品";
+                case "SideQuestItem":
+                    return "支线任务物品";
                 case "FindInRaid":
                     return "任务物品（战局中找到杂物）";
                 case "Wishlist":
@@ -95,6 +97,10 @@ namespace CAS.VisionHelper.Client
         {
             switch (key)
             {
+                case "StoryQuestItem":
+                    return "FFB347";
+                case "SideQuestItem":
+                    return "66E0FF";
                 case "FindInRaid":
                     return "7FE08A";
                 case "Wishlist":
@@ -104,6 +110,14 @@ namespace CAS.VisionHelper.Client
                 default:
                     return "66E0FF";
             }
+        }
+
+        internal static Color DefaultCategoryColorValue(string key)
+        {
+            Color parsed;
+            return EnemyPageConfig.TryParseHex(DefaultCategoryColor(key), out parsed)
+                ? parsed
+                : new Color(0.40f, 0.88f, 1f);
         }
 
         internal CategoryPreset GetCategory(string key)
@@ -152,7 +166,30 @@ namespace CAS.VisionHelper.Client
 
         internal void EnsureCategoryDefaults()
         {
-            bool migrate = ItemPresetVersion < 2;
+            // v2 → v3：旧的"局内任务道具"拆分为"主线剧情任务物品"与"支线任务物品"，
+            // 旧配置沿用为支线任务物品，主线默认开启并使用默认色。
+            if (ItemPresetVersion < 3 && Categories != null)
+            {
+                CategoryPreset legacy;
+                if (Categories.TryGetValue("RaidQuestItem", out legacy) && legacy != null)
+                {
+                    CategoryPreset side = GetCategory("SideQuestItem");
+                    side.Visible = legacy.Visible;
+
+                    Color parsedLegacy;
+                    if (EnemyPageConfig.TryParseHex(legacy.Color, out parsedLegacy))
+                    {
+                        side.Color = legacy.Color;
+                    }
+
+                    Categories.Remove("RaidQuestItem");
+                }
+            }
+
+            if (Categories != null)
+            {
+                Categories.Remove("RaidQuestItem");
+            }
 
             for (int i = 0; i < CategoryKeys.Length; i++)
             {
@@ -165,14 +202,14 @@ namespace CAS.VisionHelper.Client
                     preset.Color = DefaultCategoryColor(key);
                 }
 
-                // 未开放的三类强制关闭（老配置也一并修正）
+                // 未开放的类别强制关闭（老配置也一并修正）
                 if (!IsCategoryAvailable(key))
                 {
                     preset.Visible = false;
                 }
             }
 
-            ItemPresetVersion = 2;
+            ItemPresetVersion = 3;
             MarkerStyle = EnemyPageConfig.NormalizeMarkerStyle(MarkerStyle);
         }
 

@@ -1468,7 +1468,9 @@ namespace CAS.VisionHelper.Client
         /// </summary>
         private void RefreshQuestItems(GameWorld world, EFT.Player me, Vector3 mePos)
         {
-            if (!ItemPageConfig.CategoryVisible("RaidQuestItem"))
+            bool storyVisible = ItemPageConfig.CategoryVisible("StoryQuestItem");
+            bool sideVisible = ItemPageConfig.CategoryVisible("SideQuestItem");
+            if (!storyVisible && !sideVisible)
             {
                 return;
             }
@@ -1489,8 +1491,8 @@ namespace CAS.VisionHelper.Client
                 return;
             }
 
-            // 进行中任务里物品条件（FindItem / HandoverItem / CompletableItem）→ 任务名
-            Dictionary<string, string> itemQuestMap = null;
+            // 进行中任务里物品条件（FindItem / HandoverItem / CompletableItem）→ 归属任务/章节
+            Dictionary<string, QuestItemOwnerInfo> itemQuestMap = null;
             try
             {
                 itemQuestMap = QuestLocationResolver.GetItemQuestMap(me, Time.unscaledTime);
@@ -1560,15 +1562,27 @@ namespace CAS.VisionHelper.Client
                     string name = SafeItemName(loot);
                     seen++;
 
-                    string questName = null;
+                    QuestItemOwnerInfo owner = null;
                     if (itemQuestMap != null)
                     {
                         string templateId = SafeLootTemplateId(loot);
                         if (!string.IsNullOrEmpty(templateId))
                         {
-                            itemQuestMap.TryGetValue(templateId, out questName);
+                            itemQuestMap.TryGetValue(templateId, out owner);
                         }
                     }
+
+                    bool storyItem = owner != null && owner.Story;
+                    string categoryKey = storyItem ? "StoryQuestItem" : "SideQuestItem";
+                    if (storyItem ? !storyVisible : !sideVisible)
+                    {
+                        continue;
+                    }
+
+                    // 主线物品：第一行章节名、第二行物品名；支线物品：第一行任务名、第二行物品名；
+                    // 无法识别归属时退回仅显示物品名
+                    string title = owner != null && !string.IsNullOrEmpty(owner.Name) ? owner.Name : name;
+                    string subtitle = owner != null && !string.IsNullOrEmpty(owner.Name) ? name : null;
 
                     TargetInfo entry;
                     if (!_cache.TryGetValue(id, out entry))
@@ -1577,18 +1591,19 @@ namespace CAS.VisionHelper.Client
                         _cache[id] = entry;
                     }
 
-                    bool nameChanged = !string.Equals(entry.Name, name, StringComparison.Ordinal);
-                    bool infoChanged = !string.Equals(entry.Info, questName, StringComparison.Ordinal);
+                    bool nameChanged = !string.Equals(entry.Name, title, StringComparison.Ordinal);
+                    bool infoChanged = !string.Equals(entry.Info, subtitle, StringComparison.Ordinal);
                     entry.Player = null;
                     entry.Anchor = anchor;
                     entry.AnchorOffset = ItemAnchorOffset;
                     entry.TriangleOffset = ItemTriangleOffset;
                     entry.IsQuestItem = true;
                     entry.Kind = FactionKind.Other;
-                    entry.Color = ItemPageConfig.CategoryColor("RaidQuestItem", Settings.QuestItemColor);
+                    entry.Color = ItemPageConfig.CategoryColor(categoryKey,
+                        ItemPageConfig.DefaultCategoryColorValue(categoryKey));
                     entry.FactionLabel = string.Empty;
-                    entry.Name = name;
-                    entry.Info = questName;
+                    entry.Name = title;
+                    entry.Info = subtitle;
                     entry.Teammate = false;
 
                     if (nameChanged || infoChanged || string.IsNullOrEmpty(entry.Rich))
