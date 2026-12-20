@@ -37,8 +37,8 @@ namespace CAS.VisionHelper.Client
         /// <summary>临时路径点热键：按一次记录/更新到脚下（只保留最新一个）。</summary>
         public string TempWaypointHotkey { get; set; } = "None";
 
-        /// <summary>任务地点：功能暂未开放，固定关闭。</summary>
-        public bool QuestEnabled { get; set; } = false;
+        /// <summary>任务地点：标记进行中任务要求到达 / 行动的指定地点。</summary>
+        public bool QuestEnabled { get; set; } = true;
 
         /// <summary>撤离点：可用状态（RegularMode / Countdown）的显示开关。</summary>
         public bool ExtractEnabled { get; set; } = true;
@@ -176,8 +176,7 @@ namespace CAS.VisionHelper.Client
                             parsed.TransitUnavailableEnabled = parsed.TransitEnabled;
                         }
 
-                        // 任务地点 / 路径点功能暂未开放：强制关闭，避免旧配置或手改文件重新点亮
-                        parsed.QuestEnabled = false;
+                        // 路径点功能暂未开放：强制关闭，避免旧配置或手改文件重新点亮
                         parsed.WaypointEnabled = false;
 
                         parsed.MaxDistance = Mathf.Clamp(parsed.MaxDistance, 20f, 2000f);

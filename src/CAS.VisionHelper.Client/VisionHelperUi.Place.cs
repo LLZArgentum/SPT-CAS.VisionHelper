@@ -143,7 +143,7 @@ namespace CAS.VisionHelper.Client
             }
 
             // 任务地点
-            DrawPlaceTypeRow(x, questY, "任务地点", "标记进行中任务的地点", on,
+            DrawPlaceTypeRow(x, questY, "任务地点", "标记进行中任务要求到达或行动的地点", on,
                 config.QuestEnabled,
                 v =>
                 {
@@ -166,7 +166,7 @@ namespace CAS.VisionHelper.Client
                         hex => { config.QuestColor = hex; config.Save(); }),
                     OpenU = null
                 },
-                null, false, null, true);
+                null);
 
             // 撤离点（A 可用 / U 不可用，各自独立的显示开关与配色）
             DrawPlaceTypeRow(x, extractY, "撤离点", "分别控制可用 / 不可用撤离点的显示与配色", on,
@@ -609,8 +609,8 @@ namespace CAS.VisionHelper.Client
                 Id = "pvQuest",
                 Location = LocationKind.Quest,
                 IsQuestLocation = true,
-                Name = "奢靡人生",
-                Info = "在海关找到指定的酒"
+                Name = "安全通道",
+                Info = "在仓库内消灭 Scav"
             };
 
             _placePreview[1] = new TargetInfo

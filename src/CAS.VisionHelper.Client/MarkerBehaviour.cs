@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 using EFT;
@@ -60,7 +60,6 @@ namespace CAS.VisionHelper.Client
         private bool _loggedFirstDraw;
         private bool _loggedNoWorld;
         private bool _loggedQuestScan;
-        private bool _loggedQuestLocationScan;
 
         private static float _lastErrorAt;
         private static GUIStyle _hudStyle;
@@ -419,6 +418,7 @@ namespace CAS.VisionHelper.Client
                 _lastVisibilityAt = -10f;
                 _hasVisibilityRotation = false;
                 _lastVisibilityRotation = Quaternion.identity;
+                QuestLocationResolver.ResetForWorld(worldId);
                 _tempWaypoint = Vector3.zero;
                 _hasTempWaypoint = false;
                 _loggedDeadSkip = false;
@@ -480,9 +480,8 @@ namespace CAS.VisionHelper.Client
         }
 
         /// <summary>
-        /// 进行中任务的地点：直接读玩家身上的 <c>QuestLocationObjectsController</c>，
-        /// 它维护场景里所有任务地点对象（MonoBehaviour），并负责按任务状态过滤。
-        /// 位置取对象中点（transform.position）。
+        /// 进行中任务的地点：读取 QuestBook 中 Started 任务的条件（到达 / 埋放物品 / 放置信标 / 区域内击杀等），
+        /// 再匹配场景中的区域触发器（QuestTrigger / PlaceItemTrigger / 任务对象）的位置作为标记锚点。
         /// </summary>
         private void RefreshQuestLocations(Player me, Vector3 mePos)
         {
@@ -491,93 +490,20 @@ namespace CAS.VisionHelper.Client
                 return;
             }
 
-            EFT.Quests.QuestLocationObjectsController controller;
-            try
-            {
-                controller = me.QuestLocationObjectsController;
-            }
-            catch
-            {
-                controller = null;
-            }
-
-            if (controller == null)
+            List<QuestLocationPlacement> placements = QuestLocationResolver.GetPlacements(me, Time.unscaledTime);
+            if (placements == null || placements.Count == 0)
             {
                 return;
             }
 
-            Il2CppSystem.Collections.Generic.IReadOnlyList<EFT.Quests.QuestLocationObject> objects;
-            try
-            {
-                objects = controller.QuestObjects;
-            }
-            catch
-            {
-                objects = null;
-            }
-
-            if (objects == null)
-            {
-                return;
-            }
-
-            int count;
-            try
-            {
-                count = objects.Count;
-            }
-            catch
-            {
-                return;
-            }
-
+            PlacePageConfig place = PlacePageConfig.Current;
+            float limit = Policy.MaxDistance;
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            int active = 0;
 
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < placements.Count; i++)
             {
-                EFT.Quests.QuestLocationObject locationObject;
-                try
-                {
-                    locationObject = objects[i];
-                }
-                catch
-                {
-                    continue;
-                }
-
-                if (locationObject == null)
-                {
-                    continue;
-                }
-
-                EFT.Quests.Quest quest = null;
-                EFT.Quests.Condition condition = null;
-                bool isActive;
-                try
-                {
-                    isActive = controller.IsQuestObjectActive(locationObject, out quest, out condition);
-                }
-                catch
-                {
-                    isActive = false;
-                }
-
-                if (!isActive)
-                {
-                    continue;
-                }
-
-                Transform anchor;
-                try
-                {
-                    anchor = locationObject.transform;
-                }
-                catch
-                {
-                    anchor = null;
-                }
-
+                QuestLocationPlacement placement = placements[i];
+                Transform anchor = placement.Anchor;
                 if (anchor == null)
                 {
                     continue;
@@ -592,9 +518,6 @@ namespace CAS.VisionHelper.Client
                 {
                     continue;
                 }
-
-                PlacePageConfig place = PlacePageConfig.Current;
-                float limit = Policy.MaxDistance;
 
                 float distance;
                 try
@@ -611,9 +534,10 @@ namespace CAS.VisionHelper.Client
                     continue;
                 }
 
-                string questName = SafeQuestName(quest);
+                string questName = placement.QuestName;
+                string info = placement.Info;
 
-                // 同一任务可能有多个地点（不同区域），按"任务名 + 位置"去重
+                // 同一任务可能有多个地点（不同区域 / 多条条件指向同一位置），按"任务名 + 位置"去重
                 string dedupeKey = questName + "@" +
                                    Mathf.RoundToInt(position.x / 2f) + "," +
                                    Mathf.RoundToInt(position.y / 2f) + "," +
@@ -623,7 +547,7 @@ namespace CAS.VisionHelper.Client
                     continue;
                 }
 
-                string id = "qloc:" + SafeInstanceId(locationObject);
+                string id = "qloc:" + placement.Key + ":" + SafeInstanceId(anchor);
 
                 TargetInfo entry;
                 if (!_cache.TryGetValue(id, out entry))
@@ -632,7 +556,8 @@ namespace CAS.VisionHelper.Client
                     _cache[id] = entry;
                 }
 
-                bool nameChanged = !string.Equals(entry.Name, questName, StringComparison.Ordinal);
+                bool labelChanged = !string.Equals(entry.Name, questName, StringComparison.Ordinal)
+                                    || !string.Equals(entry.Info, info, StringComparison.Ordinal);
 
                 entry.Player = null;
                 entry.Anchor = anchor;
@@ -646,23 +571,15 @@ namespace CAS.VisionHelper.Client
                 entry.Color = place.QuestColorValue;
                 entry.FactionLabel = string.Empty;
                 entry.Name = questName;
-                entry.Info = SafeConditionInfo(condition);
+                entry.Info = info;
                 entry.Teammate = false;
 
-                if (nameChanged || string.IsNullOrEmpty(entry.Rich))
+                if (labelChanged || string.IsNullOrEmpty(entry.Rich))
                 {
                     BuildLocationLabels(entry);
                 }
 
                 _targets.Add(entry);
-                active++;
-            }
-
-            if (!_loggedQuestLocationScan)
-            {
-                _loggedQuestLocationScan = true;
-                VisionHelperPlugin.Logger?.LogInfo(
-                    $"[VisionHelper] 任务地点标记已启用，本次扫描进行中地点 {active} 个（上限 {Policy.MaxDistance:0}m）。");
             }
         }
 
@@ -1231,60 +1148,6 @@ namespace CAS.VisionHelper.Client
             _tempWaypoint = position;
             _hasTempWaypoint = true;
             VisionHelperPlugin.Logger?.LogInfo($"{Tag} 临时路径点已更新：{position}");
-        }
-
-        private static string SafeConditionInfo(EFT.Quests.Condition condition)
-        {
-            try
-            {
-                if (condition != null)
-                {
-                    string text = condition.FormattedDescription;
-                    if (!string.IsNullOrEmpty(text))
-                    {
-                        text = Sanitize(text).Replace("\r", " ").Replace("\n", " ").Trim();
-                        if (text.Length > 40)
-                        {
-                            text = text.Substring(0, 40) + "…";
-                        }
-
-                        return text;
-                    }
-                }
-            }
-            catch
-            {
-                // 没有描述就留空
-            }
-
-            return string.Empty;
-        }
-
-        private static string SafeQuestName(EFT.Quests.Quest quest)
-        {
-            try
-            {
-                if (quest != null)
-                {
-                    string name = quest.Name;
-                    if (!string.IsNullOrEmpty(name))
-                    {
-                        return Sanitize(name);
-                    }
-
-                    var template = quest.Template;
-                    if (template != null && !string.IsNullOrEmpty(template.Name))
-                    {
-                        return Sanitize(template.Name);
-                    }
-                }
-            }
-            catch
-            {
-                // 退回通用名
-            }
-
-            return "任务地点";
         }
 
         private static string SafeInstanceId(UnityEngine.Object obj)
