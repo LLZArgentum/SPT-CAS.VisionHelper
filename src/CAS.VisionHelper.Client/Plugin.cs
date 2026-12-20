@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
@@ -30,10 +30,10 @@ namespace CAS.VisionHelper.Client
         /// BepInEx 上报的版本号：四段版本号（如 0.4.1.0），用于依赖判断。
         /// 完整版本见 <see cref="BuildVersion"/>。
         /// </summary>
-        public const string PluginVersion = "0.4.1.0";
+        public const string PluginVersion = "0.4.1.1";
 
         /// <summary>
-        /// 完整版本（如 0.4.1.0）：写在新配置页面与发布包里。
+        /// 完整版本（如 0.4.1.1）：写在新配置页面与发布包里。
         /// 运行时从程序集 InformationalVersion 读取，版本号只需改 csproj 一处。
         /// </summary>
         internal static readonly string BuildVersion = ResolveBuildVersion();

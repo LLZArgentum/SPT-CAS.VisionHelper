@@ -449,8 +449,8 @@ namespace CAS.VisionHelper.Client
 
             if (Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value)
             {
-                RefreshQuestItems(world, mePos);
-            RefreshCustomItems(world, mePos);
+                RefreshQuestItems(world, me, mePos);
+                RefreshCustomItems(world, mePos);
             }
 
             if (Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value)
@@ -1466,7 +1466,7 @@ namespace CAS.VisionHelper.Client
         /// 任务物品：直接读游戏自己的 <c>GameWorld.QuestItemsList</c>，
         /// 这是本局地图上被视为"任务物品"的战利品集合，不需要自己解析任务条件。
         /// </summary>
-        private void RefreshQuestItems(GameWorld world, Vector3 mePos)
+        private void RefreshQuestItems(GameWorld world, EFT.Player me, Vector3 mePos)
         {
             if (!ItemPageConfig.CategoryVisible("RaidQuestItem"))
             {
@@ -1487,6 +1487,17 @@ namespace CAS.VisionHelper.Client
             if (questItems == null)
             {
                 return;
+            }
+
+            // 进行中任务里物品条件（FindItem / HandoverItem / CompletableItem）→ 任务名
+            Dictionary<string, string> itemQuestMap = null;
+            try
+            {
+                itemQuestMap = QuestLocationResolver.GetItemQuestMap(me, Time.unscaledTime);
+            }
+            catch
+            {
+                itemQuestMap = null;
             }
 
             int seen = 0;
@@ -1549,6 +1560,16 @@ namespace CAS.VisionHelper.Client
                     string name = SafeItemName(loot);
                     seen++;
 
+                    string questName = null;
+                    if (itemQuestMap != null)
+                    {
+                        string templateId = SafeLootTemplateId(loot);
+                        if (!string.IsNullOrEmpty(templateId))
+                        {
+                            itemQuestMap.TryGetValue(templateId, out questName);
+                        }
+                    }
+
                     TargetInfo entry;
                     if (!_cache.TryGetValue(id, out entry))
                     {
@@ -1557,6 +1578,7 @@ namespace CAS.VisionHelper.Client
                     }
 
                     bool nameChanged = !string.Equals(entry.Name, name, StringComparison.Ordinal);
+                    bool infoChanged = !string.Equals(entry.Info, questName, StringComparison.Ordinal);
                     entry.Player = null;
                     entry.Anchor = anchor;
                     entry.AnchorOffset = ItemAnchorOffset;
@@ -1566,9 +1588,10 @@ namespace CAS.VisionHelper.Client
                     entry.Color = ItemPageConfig.CategoryColor("RaidQuestItem", Settings.QuestItemColor);
                     entry.FactionLabel = string.Empty;
                     entry.Name = name;
+                    entry.Info = questName;
                     entry.Teammate = false;
 
-                    if (nameChanged || string.IsNullOrEmpty(entry.Rich))
+                    if (nameChanged || infoChanged || string.IsNullOrEmpty(entry.Rich))
                     {
                         BuildItemLabels(entry);
                     }
@@ -1592,6 +1615,36 @@ namespace CAS.VisionHelper.Client
                 VisionHelperPlugin.Logger?.LogInfo(
                     $"{Tag} 任务物品标记已启用，本次扫描范围内 {seen} 个（上限 {Policy.MaxDistance:0}m）。");
             }
+        }
+
+        private static string SafeLootTemplateId(LootItem loot)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(loot.TemplateId))
+                {
+                    return loot.TemplateId;
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            try
+            {
+                var item = loot.Item;
+                if (item != null)
+                {
+                    return item.TemplateId.ToString();
+                }
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            return null;
         }
 
         private static string SafeLootId(LootItem loot)
