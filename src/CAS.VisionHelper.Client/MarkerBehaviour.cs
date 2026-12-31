@@ -60,6 +60,7 @@ namespace CAS.VisionHelper.Client
         private bool _loggedFirstDraw;
         private bool _loggedNoWorld;
         private bool _loggedQuestScan;
+        private bool _loggedRequiredScan;
         private readonly HashSet<string> _unmatchedQuestItemTemplates = new HashSet<string>(StringComparer.Ordinal);
 
         private static float _lastErrorAt;
@@ -423,6 +424,8 @@ namespace CAS.VisionHelper.Client
                 _tempWaypoint = Vector3.zero;
                 _hasTempWaypoint = false;
                 _loggedDeadSkip = false;
+                _loggedQuestScan = false;
+                _loggedRequiredScan = false;
                 _unmatchedQuestItemTemplates.Clear();
                 _transitCache = null;
                 _nextTransitScanAt = 0f;
@@ -1478,7 +1481,8 @@ namespace CAS.VisionHelper.Client
         {
             bool storyVisible = ItemPageConfig.CategoryVisible("StoryQuestItem");
             bool sideVisible = ItemPageConfig.CategoryVisible("SideQuestItem");
-            if (!storyVisible && !sideVisible)
+            bool requiredVisible = ItemPageConfig.CategoryVisible("FindInRaid");
+            if (!storyVisible && !sideVisible && !requiredVisible)
             {
                 return;
             }
@@ -1494,154 +1498,373 @@ namespace CAS.VisionHelper.Client
                 questItems = null;
             }
 
-            if (questItems == null)
-            {
-                return;
-            }
-
             // 进行中任务里物品条件（FindItem / HandoverItem / CompletableItem）→ 归属任务/章节
             Dictionary<string, QuestItemOwnerInfo> itemQuestMap = null;
-            try
+            if (storyVisible || sideVisible)
             {
-                itemQuestMap = QuestLocationResolver.GetItemQuestMap(me, Time.unscaledTime);
+                try
+                {
+                    itemQuestMap = QuestLocationResolver.GetItemQuestMap(me, Time.unscaledTime);
+                }
+                catch
+                {
+                    itemQuestMap = null;
+                }
             }
-            catch
+
+            // 任务需求物品：普通战利品，但被进行中任务要求上交 / 寻找（HandoverItem / FindItem）
+            Dictionary<string, QuestItemOwnerInfo> requiredMap = null;
+            if (requiredVisible)
             {
-                itemQuestMap = null;
+                try
+                {
+                    requiredMap = QuestLocationResolver.GetRequiredItemMap(me, Time.unscaledTime);
+                }
+                catch
+                {
+                    requiredMap = null;
+                }
             }
 
             int seen = 0;
+            var dedicatedIds = new System.Collections.Generic.HashSet<int>();
 
-            try
+            if (questItems != null && (storyVisible || sideVisible))
             {
-                foreach (LootItem loot in questItems)
+                try
                 {
-                    if (loot == null)
+                    foreach (LootItem loot in questItems)
                     {
-                        continue;
-                    }
+                        if (loot == null)
+                        {
+                            continue;
+                        }
 
-                    Transform anchor;
-                    try
+                        try
+                        {
+                            dedicatedIds.Add(loot.GetInstanceID());
+                        }
+                        catch
+                        {
+                            // 忽略
+                        }
+
+                        Transform anchor;
+                        try
+                        {
+                            anchor = loot.transform;
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+
+                        if (anchor == null)
+                        {
+                            continue;
+                        }
+
+                        string id = "quest:" + SafeLootId(loot);
+                        if (id.Length <= 6)
+                        {
+                            continue;
+                        }
+
+                        Vector3 itemPos;
+                        try
+                        {
+                            itemPos = anchor.position + ItemAnchorOffset;
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+
+                        float distance;
+                        try
+                        {
+                            distance = Vector3.Distance(mePos, itemPos);
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+
+                        if (distance > Policy.MaxDistance)
+                        {
+                            continue;
+                        }
+
+                        string name = SafeItemName(loot);
+                        seen++;
+
+                        QuestItemOwnerInfo owner = null;
+                        string lootTemplateId = SafeLootTemplateId(loot);
+                        if (itemQuestMap != null && !string.IsNullOrEmpty(lootTemplateId))
+                        {
+                            itemQuestMap.TryGetValue(lootTemplateId, out owner);
+                        }
+
+                        if (owner == null && _unmatchedQuestItemTemplates.Add(lootTemplateId ?? "?")
+                            && _unmatchedQuestItemTemplates.Count <= 6)
+                        {
+                            VisionHelperPlugin.Logger?.LogInfo(
+                                $"{Tag} [任务物品] 未匹配归属：{name} template={lootTemplateId ?? "null"}");
+                        }
+
+                        bool storyItem = owner != null && owner.Story;
+                        string categoryKey = storyItem ? "StoryQuestItem" : "SideQuestItem";
+                        if (storyItem ? !storyVisible : !sideVisible)
+                        {
+                            continue;
+                        }
+
+                        // 主线物品：第一行章节名、第二行物品名；支线物品：第一行任务名、第二行物品名；
+                        // 无法识别归属时退回仅显示物品名
+                        string title = owner != null && !string.IsNullOrEmpty(owner.Name) ? owner.Name : name;
+                        string subtitle = owner != null && !string.IsNullOrEmpty(owner.Name) ? name : null;
+
+                        TargetInfo entry;
+                        if (!_cache.TryGetValue(id, out entry))
+                        {
+                            entry = new TargetInfo { Id = id };
+                            _cache[id] = entry;
+                        }
+
+                        bool nameChanged = !string.Equals(entry.Name, title, StringComparison.Ordinal);
+                        bool infoChanged = !string.Equals(entry.Info, subtitle, StringComparison.Ordinal);
+                        entry.Player = null;
+                        entry.Anchor = anchor;
+                        entry.AnchorOffset = ItemAnchorOffset;
+                        entry.TriangleOffset = ItemTriangleOffset;
+                        entry.IsQuestItem = true;
+                        entry.Kind = FactionKind.Other;
+                        entry.Color = ItemPageConfig.CategoryColor(categoryKey,
+                            ItemPageConfig.DefaultCategoryColorValue(categoryKey));
+                        entry.FactionLabel = string.Empty;
+                        entry.Name = title;
+                        entry.Info = subtitle;
+                        entry.Teammate = false;
+
+                        if (nameChanged || infoChanged || string.IsNullOrEmpty(entry.Rich))
+                        {
+                            BuildItemLabels(entry);
+                        }
+
+                        _targets.Add(entry);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (!_loggedQuestScan)
                     {
-                        anchor = loot.transform;
+                        _loggedQuestScan = true;
+                        VisionHelperPlugin.Logger?.LogWarning(
+                            $"{Tag} 任务物品遍历异常（后续不再重复）：{ex.Message}");
                     }
-                    catch
-                    {
-                        continue;
-                    }
-
-                    if (anchor == null)
-                    {
-                        continue;
-                    }
-
-                    string id = "quest:" + SafeLootId(loot);
-                    if (id.Length <= 6)
-                    {
-                        continue;
-                    }
-
-                    Vector3 itemPos;
-                    try
-                    {
-                        itemPos = anchor.position + ItemAnchorOffset;
-                    }
-                    catch
-                    {
-                        continue;
-                    }
-
-                    float distance;
-                    try
-                    {
-                        distance = Vector3.Distance(mePos, itemPos);
-                    }
-                    catch
-                    {
-                        continue;
-                    }
-
-                    if (distance > Policy.MaxDistance)
-                    {
-                        continue;
-                    }
-
-                    string name = SafeItemName(loot);
-                    seen++;
-
-                    QuestItemOwnerInfo owner = null;
-                    string lootTemplateId = SafeLootTemplateId(loot);
-                    if (itemQuestMap != null && !string.IsNullOrEmpty(lootTemplateId))
-                    {
-                        itemQuestMap.TryGetValue(lootTemplateId, out owner);
-                    }
-
-                    if (owner == null && _unmatchedQuestItemTemplates.Add(lootTemplateId ?? "?")
-                        && _unmatchedQuestItemTemplates.Count <= 6)
-                    {
-                        VisionHelperPlugin.Logger?.LogInfo(
-                            $"{Tag} [任务物品] 未匹配归属：{name} template={lootTemplateId ?? "null"}");
-                    }
-
-                    bool storyItem = owner != null && owner.Story;
-                    string categoryKey = storyItem ? "StoryQuestItem" : "SideQuestItem";
-                    if (storyItem ? !storyVisible : !sideVisible)
-                    {
-                        continue;
-                    }
-
-                    // 主线物品：第一行章节名、第二行物品名；支线物品：第一行任务名、第二行物品名；
-                    // 无法识别归属时退回仅显示物品名
-                    string title = owner != null && !string.IsNullOrEmpty(owner.Name) ? owner.Name : name;
-                    string subtitle = owner != null && !string.IsNullOrEmpty(owner.Name) ? name : null;
-
-                    TargetInfo entry;
-                    if (!_cache.TryGetValue(id, out entry))
-                    {
-                        entry = new TargetInfo { Id = id };
-                        _cache[id] = entry;
-                    }
-
-                    bool nameChanged = !string.Equals(entry.Name, title, StringComparison.Ordinal);
-                    bool infoChanged = !string.Equals(entry.Info, subtitle, StringComparison.Ordinal);
-                    entry.Player = null;
-                    entry.Anchor = anchor;
-                    entry.AnchorOffset = ItemAnchorOffset;
-                    entry.TriangleOffset = ItemTriangleOffset;
-                    entry.IsQuestItem = true;
-                    entry.Kind = FactionKind.Other;
-                    entry.Color = ItemPageConfig.CategoryColor(categoryKey,
-                        ItemPageConfig.DefaultCategoryColorValue(categoryKey));
-                    entry.FactionLabel = string.Empty;
-                    entry.Name = title;
-                    entry.Info = subtitle;
-                    entry.Teammate = false;
-
-                    if (nameChanged || infoChanged || string.IsNullOrEmpty(entry.Rich))
-                    {
-                        BuildItemLabels(entry);
-                    }
-
-                    _targets.Add(entry);
                 }
             }
-            catch (Exception ex)
+
+            if (requiredVisible)
             {
-                if (!_loggedQuestScan)
+                int requiredSeen = 0;
+                try
                 {
-                    _loggedQuestScan = true;
-                    VisionHelperPlugin.Logger?.LogWarning(
-                        $"{Tag} 任务物品遍历异常（后续不再重复）：{ex.Message}");
+                    requiredSeen = RefreshRequiredQuestItems(world, mePos, requiredMap, dedicatedIds);
+                }
+                catch (Exception ex)
+                {
+                    if (!_loggedRequiredScan)
+                    {
+                        _loggedRequiredScan = true;
+                        VisionHelperPlugin.Logger?.LogWarning(
+                            $"{Tag} 任务需求物品遍历异常（后续不再重复）：{ex.Message}");
+                    }
+                }
+
+                if (!_loggedRequiredScan)
+                {
+                    _loggedRequiredScan = true;
+                    VisionHelperPlugin.Logger?.LogInfo(
+                        $"{Tag} 任务需求物品标记已启用：进行中任务需求模板 {requiredMap?.Count ?? 0} 个，" +
+                        $"本次扫描范围内 {requiredSeen} 个（上限 {Policy.MaxDistance:0}m）。");
                 }
             }
 
-            if (!_loggedQuestScan)
+            if (!_loggedQuestScan && (storyVisible || sideVisible))
             {
                 _loggedQuestScan = true;
                 VisionHelperPlugin.Logger?.LogInfo(
                     $"{Tag} 任务物品标记已启用，本次扫描范围内 {seen} 个（上限 {Policy.MaxDistance:0}m）。");
             }
+        }
+
+        /// <summary>
+        /// 任务需求物品：遍历场景中现存的普通战利品（world.LootItems），
+        /// 命中"进行中任务尚未完成的上交 / 寻找条件"的模板，且不是专有任务物品（QuestItem）。
+        /// 样式与专有任务物品一致：第一行归属任务/章节名，第二行物品名。
+        /// </summary>
+        private int RefreshRequiredQuestItems(GameWorld world, Vector3 mePos,
+            Dictionary<string, QuestItemOwnerInfo> requiredMap,
+            System.Collections.Generic.HashSet<int> dedicatedIds)
+        {
+            if (requiredMap == null || requiredMap.Count == 0)
+            {
+                return 0;
+            }
+
+            var lootItems = world.LootItems;
+            if (lootItems == null)
+            {
+                return 0;
+            }
+
+            Color requiredColor = ItemPageConfig.CategoryColor("FindInRaid",
+                ItemPageConfig.DefaultCategoryColorValue("FindInRaid"));
+            int lootCount = lootItems.Count;
+            int matched = 0;
+
+            for (int i = 0; i < lootCount; i++)
+            {
+                LootItem loot = lootItems.GetByIndex(i);
+                if (loot == null || loot is Corpse)
+                {
+                    continue;
+                }
+
+                int instanceId = 0;
+                try
+                {
+                    instanceId = loot.GetInstanceID();
+                }
+                catch
+                {
+                    instanceId = 0;
+                }
+
+                if (instanceId != 0 && dedicatedIds != null && dedicatedIds.Contains(instanceId))
+                {
+                    continue;
+                }
+
+                string templateId = SafeLootTemplateId(loot);
+                if (string.IsNullOrEmpty(templateId))
+                {
+                    continue;
+                }
+
+                QuestItemOwnerInfo owner;
+                if (!requiredMap.TryGetValue(templateId, out owner) || owner == null)
+                {
+                    continue;
+                }
+
+                // 专有任务物品仍由任务物品标记处理，避免重复标记
+                if (IsDedicatedQuestLoot(loot))
+                {
+                    continue;
+                }
+
+                Transform anchor;
+                try
+                {
+                    anchor = loot.transform;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (anchor == null)
+                {
+                    continue;
+                }
+
+                Vector3 itemPos;
+                try
+                {
+                    itemPos = anchor.position + ItemAnchorOffset;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                float distance;
+                try
+                {
+                    distance = Vector3.Distance(mePos, itemPos);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (distance > Policy.MaxDistance)
+                {
+                    continue;
+                }
+
+                string lootKey = SafeLootId(loot);
+                if (string.IsNullOrEmpty(lootKey))
+                {
+                    continue;
+                }
+
+                string itemName = SafeItemName(loot);
+                string title = !string.IsNullOrEmpty(owner.Name) ? owner.Name : itemName;
+                string subtitle = !string.IsNullOrEmpty(owner.Name) ? itemName : null;
+                string id = "need:" + lootKey;
+
+                TargetInfo entry;
+                if (!_cache.TryGetValue(id, out entry))
+                {
+                    entry = new TargetInfo { Id = id };
+                    _cache[id] = entry;
+                }
+
+                bool nameChanged = !string.Equals(entry.Name, title, StringComparison.Ordinal);
+                bool infoChanged = !string.Equals(entry.Info, subtitle, StringComparison.Ordinal);
+                entry.Player = null;
+                entry.Anchor = anchor;
+                entry.AnchorOffset = ItemAnchorOffset;
+                entry.TriangleOffset = ItemTriangleOffset;
+                entry.IsQuestItem = true;
+                entry.Kind = FactionKind.Other;
+                entry.Color = requiredColor;
+                entry.FactionLabel = string.Empty;
+                entry.Name = title;
+                entry.Info = subtitle;
+                entry.Teammate = false;
+
+                if (nameChanged || infoChanged || string.IsNullOrEmpty(entry.Rich))
+                {
+                    BuildItemLabels(entry);
+                }
+
+                _targets.Add(entry);
+                matched++;
+            }
+
+            return matched;
+        }
+
+        private static bool IsDedicatedQuestLoot(LootItem loot)
+        {
+            try
+            {
+                var item = loot.Item;
+                if (item != null && item.Template != null && item.Template.QuestItem)
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // 读取失败按普通物品处理
+            }
+
+            return false;
         }
 
         private static string SafeLootTemplateId(LootItem loot)

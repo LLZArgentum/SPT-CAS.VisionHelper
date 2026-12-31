@@ -63,10 +63,10 @@ namespace CAS.VisionHelper.Client
             "Kappa", "FindInRaid", "Wishlist", "StoryQuestItem", "SideQuestItem"
         };
 
-        /// <summary>当前只有主线 / 支线两类任务物品可用，其余类别暂时关闭（界面置灰）。</summary>
+        /// <summary>主线 / 支线任务物品与任务需求物品可用，其余类别暂时关闭（界面置灰）。</summary>
         internal static bool IsCategoryAvailable(string key)
         {
-            return key == "StoryQuestItem" || key == "SideQuestItem";
+            return key == "StoryQuestItem" || key == "SideQuestItem" || key == "FindInRaid";
         }
 
         internal static readonly string[] SortModes =
@@ -83,7 +83,7 @@ namespace CAS.VisionHelper.Client
                 case "SideQuestItem":
                     return "支线任务物品";
                 case "FindInRaid":
-                    return "任务物品（战局中找到杂物）";
+                    return "任务需求物品";
                 case "Wishlist":
                     return "愿望单物品";
                 case "Kappa":
@@ -191,6 +191,13 @@ namespace CAS.VisionHelper.Client
                 Categories.Remove("RaidQuestItem");
             }
 
+            // v3 → v4：开放"任务需求物品"（普通战利品，但被进行中任务要求上交 / 寻找），默认开启
+            if (ItemPresetVersion < 4)
+            {
+                CategoryPreset required = GetCategory("FindInRaid");
+                required.Visible = true;
+            }
+
             for (int i = 0; i < CategoryKeys.Length; i++)
             {
                 string key = CategoryKeys[i];
@@ -209,7 +216,7 @@ namespace CAS.VisionHelper.Client
                 }
             }
 
-            ItemPresetVersion = 3;
+            ItemPresetVersion = 4;
             MarkerStyle = EnemyPageConfig.NormalizeMarkerStyle(MarkerStyle);
         }
 

@@ -71,6 +71,7 @@ namespace CAS.VisionHelper.Client
 
         private static List<QuestLocationPlacement> _placements;
         private static Dictionary<string, QuestItemOwnerInfo> _itemQuestMap;
+        private static Dictionary<string, QuestItemOwnerInfo> _requiredItemMap;
         private static float _nextRefreshAt;
         private static string _lastDiagSignature;
 
@@ -94,6 +95,7 @@ namespace CAS.VisionHelper.Client
             _questObjectCount = 0;
             _placements = null;
             _itemQuestMap = null;
+            _requiredItemMap = null;
             _nextRefreshAt = 0f;
             _lastDiagSignature = null;
         }
@@ -121,6 +123,21 @@ namespace CAS.VisionHelper.Client
             return _itemQuestMap;
         }
 
+        /// <summary>
+        /// 任务需求物品：进行中（Started）任务里尚未完成的上交 / 寻找条件（HandoverItem / FindItem）
+        /// 所要求的普通物品模板 → 归属任务/章节。仅用于"任务需求物品"标记；不包含货币与已完成的条目。
+        /// </summary>
+        internal static Dictionary<string, QuestItemOwnerInfo> GetRequiredItemMap(EFT.Player me, float now)
+        {
+            if (me == null)
+            {
+                return null;
+            }
+
+            EnsureFresh(me, now);
+            return _requiredItemMap;
+        }
+
         private static void EnsureFresh(EFT.Player me, float now)
         {
             if (_placements == null || now >= _nextRefreshAt)
@@ -134,6 +151,7 @@ namespace CAS.VisionHelper.Client
         {
             var raw = new List<RawTask>(32);
             var itemMap = new Dictionary<string, QuestItemOwnerInfo>(StringComparer.OrdinalIgnoreCase);
+            var requiredMap = new Dictionary<string, QuestItemOwnerInfo>(StringComparer.OrdinalIgnoreCase);
             int activeQuests = 0;
             int zoneConditionCount = 0;
             int conditionTotal = 0;
@@ -143,7 +161,7 @@ namespace CAS.VisionHelper.Client
 
             try
             {
-                CollectQuestTasks(me, raw, itemMap, ref activeQuests, ref zoneConditionCount,
+                CollectQuestTasks(me, raw, itemMap, requiredMap, ref activeQuests, ref zoneConditionCount,
                     ref conditionTotal, ref chapterCount, ref storyQuests, ref keysSample);
             }
             catch (Exception ex)
@@ -218,11 +236,12 @@ namespace CAS.VisionHelper.Client
             Dictionary<string, QuestItemOwnerInfo> finalItemMap =
                 _globalItemMap != null && _globalItemMap.Count > 0 ? _globalItemMap : itemMap;
             _itemQuestMap = finalItemMap;
+            _requiredItemMap = requiredMap;
 
             string signature = activeQuests + "|" + conditionTotal + "|" + raw.Count + "|" + placements.Count
                                + "|" + _triggerCount + "|" + _questObjectCount + "|" + (keysSample ?? string.Empty)
                                + "|" + chapterCount + "|" + storyQuests + "|" + finalItemMap.Count
-                               + "|" + _templateCount + "|" + string.Join(",", unresolved);
+                               + "|" + requiredMap.Count + "|" + _templateCount + "|" + string.Join(",", unresolved);
             if (signature != _lastDiagSignature && (activeQuests > 0 || raw.Count > 0))
             {
                 _lastDiagSignature = signature;
@@ -234,12 +253,13 @@ namespace CAS.VisionHelper.Client
                     $"[任务地点] 进行中任务={activeQuests} 剧情任务={storyQuests} 章节={chapterCount} " +
                     $"模板={_templateCount} 条件总数={conditionTotal} 地点条件={zoneConditionCount} " +
                     $"区域={raw.Count} 触发器={_triggerCount} 任务对象={_questObjectCount} 标记={placements.Count} " +
-                    $"物品映射={finalItemMap.Count} 条件键={keysSample ?? "无"} 未匹配={unresolvedText}");
+                    $"物品映射={finalItemMap.Count} 需求映射={requiredMap.Count} 条件键={keysSample ?? "无"} 未匹配={unresolvedText}");
             }
         }
 
         private static void CollectQuestTasks(EFT.Player me, List<RawTask> raw,
-            Dictionary<string, QuestItemOwnerInfo> itemMap, ref int activeQuests, ref int zoneConditionCount,
+            Dictionary<string, QuestItemOwnerInfo> itemMap, Dictionary<string, QuestItemOwnerInfo> requiredMap,
+            ref int activeQuests, ref int zoneConditionCount,
             ref int conditionTotal, ref int chapterCount, ref int storyQuests, ref string keysSample)
         {
             EFT.Quests.QuestController controller;
@@ -471,6 +491,44 @@ namespace CAS.VisionHelper.Client
                         CollectCondition(quest, questId, displayName, isStory, condition, null, 0, false,
                             raw, itemMap, ref zoneConditionCount, seenConditions);
                     }
+                }
+
+                // 任务需求物品：只扫描"进行中 ∩ 未完成"的上交 / 寻找条件（HandoverItem / FindItem）
+                try
+                {
+                    var requiredSections = new List<EFT.Quests.ConditionCollection>(2);
+                    if (template != null)
+                    {
+                        GatherActiveItemSections(template.Conditions, requiredSections);
+                    }
+                    else
+                    {
+                        requiredSections.AddRange(sections);
+                    }
+
+                    for (int s = 0; s < requiredSections.Count; s++)
+                    {
+                        EFT.Quests.ConditionCollection collection = requiredSections[s];
+                        int conditionCount = SafeCount(collection);
+                        for (int k = 0; k < conditionCount; k++)
+                        {
+                            EFT.Quests.Condition condition = null;
+                            try
+                            {
+                                condition = collection[k];
+                            }
+                            catch
+                            {
+                                continue;
+                            }
+
+                            CollectRequiredItemDeep(quest, displayName, isStory, condition, 0, false, requiredMap);
+                        }
+                    }
+                }
+                catch
+                {
+                    // 忽略单个任务的物品需求扫描失败
                 }
 
                 // 物品归属：扫描全部状态段（含 AutoStart / AvailableForStart，章节与 PickUp 任务的物品条件常在这些段里）
@@ -1454,6 +1512,158 @@ namespace CAS.VisionHelper.Client
             }
 
             return !string.IsNullOrEmpty(questId) && chapterMap != null && chapterMap.ContainsKey(questId);
+        }
+
+        /// <summary>进行中任务的条件段：Started / AvailableForFinish（物品上交条件通常都在 AvailableForFinish）。</summary>
+        private static void GatherActiveItemSections(EFT.Quests.ConditionsDict dict,
+            List<EFT.Quests.ConditionCollection> into)
+        {
+            if (dict == null)
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (Il2CppSystem.Collections.Generic.KeyValuePair<EFT.Quests.EQuestStatus, EFT.Quests.ConditionCollection> pair in dict)
+                {
+                    if (pair.Key != EFT.Quests.EQuestStatus.Started
+                        && pair.Key != EFT.Quests.EQuestStatus.AvailableForFinish)
+                    {
+                        continue;
+                    }
+
+                    if (pair.Value != null && SafeCount(pair.Value) > 0)
+                    {
+                        into.Add(pair.Value);
+                    }
+                }
+            }
+            catch
+            {
+                TryAddSection(dict, EFT.Quests.EQuestStatus.Started, into);
+                TryAddSection(dict, EFT.Quests.EQuestStatus.AvailableForFinish, into);
+            }
+        }
+
+        /// <summary>
+        /// 收集"任务需求物品"：只取进行中任务里尚未完成的上交 / 寻找条件（HandoverItem / FindItem），
+        /// 排除货币模板；专有任务物品（QuestItem）由调用方在扫描战利品时过滤。
+        /// </summary>
+        private static void CollectRequiredItemDeep(EFT.Quests.Quest quest, string questName, bool isStory,
+            EFT.Quests.Condition condition, int depth, bool parentDone,
+            Dictionary<string, QuestItemOwnerInfo> requiredMap)
+        {
+            if (condition == null || depth > 5 || requiredMap == null)
+            {
+                return;
+            }
+
+            // 顶层条件才检查可见性；CounterCreator 的子条件跟随父条件
+            if (depth == 0 && !IsConditionVisible(quest, condition))
+            {
+                return;
+            }
+
+            EFT.Quests.ConditionCounterCreator counter = condition.TryCast<EFT.Quests.ConditionCounterCreator>();
+            if (counter != null)
+            {
+                if (parentDone || IsConditionDone(quest, counter))
+                {
+                    return;
+                }
+
+                TraverseRequiredCollection(quest, questName, isStory, counter.Conditions, depth + 1, requiredMap);
+                TraverseRequiredCollection(quest, questName, isStory, condition.ChildConditions, depth + 1, requiredMap);
+                return;
+            }
+
+            if (parentDone)
+            {
+                return;
+            }
+
+            bool handover = condition.TryCast<EFT.Quests.ConditionHandoverItem>() != null;
+            bool find = !handover && condition.TryCast<EFT.Quests.ConditionFindItem>() != null;
+            if (!handover && !find)
+            {
+                return;
+            }
+
+            if (IsConditionDone(quest, condition))
+            {
+                return;
+            }
+
+            EFT.Quests.ConditionItem item = condition.TryCast<EFT.Quests.ConditionItem>();
+            if (item == null || item.target == null)
+            {
+                return;
+            }
+
+            int length = item.target.Length;
+            for (int i = 0; i < length; i++)
+            {
+                string templateId = null;
+                try
+                {
+                    templateId = item.target[i];
+                }
+                catch
+                {
+                    templateId = null;
+                }
+
+                if (string.IsNullOrEmpty(templateId) || IsCurrencyTemplate(templateId))
+                {
+                    continue;
+                }
+
+                AddItemQuest(requiredMap, templateId, questName, isStory);
+            }
+        }
+
+        private static void TraverseRequiredCollection(EFT.Quests.Quest quest, string questName, bool isStory,
+            Diz.Binding.BindableList<EFT.Quests.Condition> collection, int depth,
+            Dictionary<string, QuestItemOwnerInfo> requiredMap)
+        {
+            if (collection == null)
+            {
+                return;
+            }
+
+            int count;
+            try
+            {
+                count = collection.Count;
+            }
+            catch
+            {
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                EFT.Quests.Condition child = null;
+                try
+                {
+                    child = collection[i];
+                }
+                catch
+                {
+                    continue;
+                }
+
+                CollectRequiredItemDeep(quest, questName, isStory, child, depth, false, requiredMap);
+            }
+        }
+
+        /// <summary>卢布 / 美元 / 欧元：货币不参与"任务需求物品"标记，避免把散落零钱全部标出。</summary>
+        private static bool IsCurrencyTemplate(string templateId)
+        {
+            return string.Equals(templateId, "5449016a4bdc2d6f028b456f", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(templateId, "5696686a4bdc2da3298b456a", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(templateId, "569668774bdc2da2298b4568", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>从条件表里挑出"进行中任务"应使用的条件段。</summary>
