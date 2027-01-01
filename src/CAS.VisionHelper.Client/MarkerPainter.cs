@@ -384,7 +384,7 @@ namespace CAS.VisionHelper.Client
                 Id = "preview",
                 Kind = FactionKind.Scav,
                 Color = EnemyPageConfig.FactionColor(FactionKind.Scav, Settings.ColorOf(FactionKind.Scav)),
-                FactionLabel = "SCAV",
+                FactionLabel = EnemyClassifier.DisplayLabel("SCAV"),
                 Name = "TEST",
                 Teammate = false,
                 IsQuestItem = false,

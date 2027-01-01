@@ -227,6 +227,60 @@ namespace CAS.VisionHelper.Client
             return FactionKind.Scav;
         }
 
+        /// <summary>
+        /// 把内部英文阵营标签翻译为标记上显示的中文名。
+        /// 已有预设项的阵营复用 EnemyPageConfig.PresetFactionName（与设置页保持一致），
+        /// 其余未单列到预设里的角色给出对应的中文名。
+        /// </summary>
+        internal static string DisplayLabel(string label)
+        {
+            switch (label)
+            {
+                case "USEC":
+                    return EnemyPageConfig.PresetFactionName("Usec");
+                case "BEAR":
+                    return EnemyPageConfig.PresetFactionName("Bear");
+                case "SCAV":
+                    return EnemyPageConfig.PresetFactionName("Scav");
+                case "RAIDER":
+                    return EnemyPageConfig.PresetFactionName("Raider");
+                case "BLACK DIV":
+                    return EnemyPageConfig.PresetFactionName("BlackDiv");
+                case "ROGUE":
+                    return EnemyPageConfig.PresetFactionName("Rogue");
+                case "MARKSMAN":
+                    return EnemyPageConfig.PresetFactionName("Sniper");
+                case "BTR":
+                    return EnemyPageConfig.PresetFactionName("Btr");
+                case "CIVILIAN":
+                    return EnemyPageConfig.PresetFactionName("Civilian");
+                case "BOSS":
+                    return EnemyPageConfig.PresetFactionName("Boss");
+                case "GUARD":
+                    return EnemyPageConfig.PresetFactionName("Guard");
+                case "CULTIST":
+                    return EnemyPageConfig.PresetFactionName("Cultist");
+                case "INFECTED":
+                    return EnemyPageConfig.PresetFactionName("Infected");
+                case "SANTA":
+                    return "圣诞老人（SANTA）";
+                case "SENTRY":
+                    return "哨兵（SENTRY）";
+                case "SPIRIT":
+                    return "幽灵（SPIRIT）";
+                case "PEACEKEEPER":
+                    return "维和者（PEACEKEEPER）";
+                case "SNIPER":
+                    return "狙击手（SNIPER）";
+                case "MILITARY":
+                    return "军方（MILITARY）";
+                case "ARENA":
+                    return "竞技场（ARENA）";
+                default:
+                    return label ?? string.Empty;
+            }
+        }
+
         internal static string NameOf(ProfileInfo info)
         {
             if (info == null)

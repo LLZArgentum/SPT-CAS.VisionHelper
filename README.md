@@ -4,7 +4,7 @@
 所有标记都绘制在屏幕叠加层上，不改动游戏资源与服务端数据。
 
 - 插件 GUID：`com.cas.visionhelper`
-- 版本：`0.4.2.1`
+- 版本：`0.4.2.2`
 - 作者：CansolAqr_
 - 目标客户端：SP-Tushonka 5.0.0（1.3.5.1.48982）
 
@@ -18,7 +18,7 @@
 
 ### 敌人 / 队友标记
 
-- 阵营配色（USEC / BEAR / SCAV / RAIDER / ROGUE / BOSS / GUARD / CULTIST / SNIPER / BTR / INFECTED 等），可在页内直接改颜色与显示开关；
+- 阵营配色（USEC / BEAR / SCAV / RAIDER / ROGUE / BOSS / GUARD / CULTIST / SNIPER / BTR / INFECTED 等），可在页内直接改颜色与显示开关；标记上的阵营名称以中文显示（与预设页一致，如「拾荒者（SCAV）」「掠夺者（RAIDER）」）；
 - 名称 + 距离，可选「精确标记」在目标位置画圆点；
 - 遮挡剔除：被不透明墙体/地形挡住的目标默认不显示，可单独关闭；
 - 标记刷新配置：始终 / 周期 / 从不，支持强制刷新热键、刷新周期与渐隐；

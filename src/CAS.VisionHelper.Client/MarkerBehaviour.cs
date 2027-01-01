@@ -1467,7 +1467,7 @@ namespace CAS.VisionHelper.Client
                 entry.IsQuestItem = false;
                 entry.Kind = kind;
                 entry.Color = color;
-                entry.FactionLabel = label;
+                entry.FactionLabel = EnemyClassifier.DisplayLabel(label);
                 entry.Name = name;
                 entry.Teammate = teammate;
 
@@ -1703,7 +1703,7 @@ namespace CAS.VisionHelper.Client
                     entry.CorpseIgnoreOcclusion = !EnemyPageConfig.IsCorpseOcclusionEnabled(factionKey);
                     entry.Kind = kind;
                     entry.Color = CorpseMarkerColor;
-                    entry.FactionLabel = label;
+                    entry.FactionLabel = EnemyClassifier.DisplayLabel(label);
                     entry.Name = Sanitize(EnemyClassifier.NameOf(info));
                     entry.Teammate = teammate;
 
