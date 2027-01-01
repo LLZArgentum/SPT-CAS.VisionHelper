@@ -2028,48 +2028,59 @@ namespace CAS.VisionHelper.Client
                 return;
             }
 
-            // 同一物品同时被主线与支线需要时优先按主线显示
-            if (isStory && !existing.Story)
+            // 只要有一个主线任务要求该物品，颜色类别就按主线剧情显示；
+            // 名称仍把所有要求该物品的任务（含主线 + 支线）一起列出
+            if (isStory)
             {
-                existing.Name = questName;
                 existing.Story = true;
-                return;
-            }
-
-            if (existing.Story && !isStory)
-            {
-                return;
             }
 
             // 泛化名称（主线剧情 / 支线任务）让位给具体的章节名 / 任务名
-            bool existingGeneric = existing.Name == "主线剧情" || existing.Name == "支线任务";
-            bool newGeneric = questName == "主线剧情" || questName == "支线任务";
+            bool existingGeneric = IsGenericQuestName(existing.Name);
+            bool newGeneric = IsGenericQuestName(questName);
             if (existingGeneric && !newGeneric)
             {
                 existing.Name = questName;
                 return;
             }
 
-            if (!existingGeneric && newGeneric)
+            if (newGeneric)
             {
                 return;
             }
 
-            if (existing.Name == questName
-                || existing.Name.StartsWith(questName + " / ", StringComparison.Ordinal)
-                || existing.Name.EndsWith(" / " + questName, StringComparison.Ordinal)
-                || existing.Name.IndexOf(" / " + questName + " / ", StringComparison.Ordinal) >= 0)
+            if (ContainsQuestName(existing.Name, questName))
             {
                 return;
             }
 
-            // 最多合并两个归属名，避免共享物品把标题拉得过长
-            if (existing.Name.IndexOf(" / ", StringComparison.Ordinal) >= 0)
-            {
-                return;
-            }
-
+            // 多个任务要求同一物品：全部列出，用 " / " 连接（不再限制为两个）
             existing.Name = existing.Name + " / " + questName;
+        }
+
+        private static bool IsGenericQuestName(string name)
+        {
+            return string.Equals(name, "主线剧情", StringComparison.Ordinal)
+                   || string.Equals(name, "支线任务", StringComparison.Ordinal);
+        }
+
+        private static bool ContainsQuestName(string combinedName, string questName)
+        {
+            if (string.IsNullOrEmpty(combinedName) || string.IsNullOrEmpty(questName))
+            {
+                return false;
+            }
+
+            string[] parts = combinedName.Split(new[] { " / " }, StringSplitOptions.None);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (string.Equals(parts[i], questName, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void TraverseCollection(EFT.Quests.Quest quest, string questId, string questName, bool isStory,
