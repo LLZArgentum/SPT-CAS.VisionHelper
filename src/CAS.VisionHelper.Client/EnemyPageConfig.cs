@@ -291,7 +291,7 @@ namespace CAS.VisionHelper.Client
                 case "BlackDiv":
                     return "黑色军团（BLACK DIV）";
                 case "Rogue":
-                    return "叛变者（ROGUE）";
+                    return "游荡者（ROGUE）";
                 case "Sniper":
                     return "狙击手（MARKSMAN）";
                 case "Btr":
@@ -301,7 +301,7 @@ namespace CAS.VisionHelper.Client
                 case "Boss":
                     return "首领（BOSS）";
                 case "Guard":
-                    return "守卫（GUARD）";
+                    return "保镖（GUARD）";
                 case "Cultist":
                     return "邪教徒（CULTIST）";
                 case "Infected":

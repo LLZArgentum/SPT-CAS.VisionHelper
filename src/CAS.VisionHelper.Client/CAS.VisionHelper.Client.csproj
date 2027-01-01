@@ -12,7 +12,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>CAS.VisionHelper.Client</AssemblyName>
     <RootNamespace>CAS.VisionHelper.Client</RootNamespace>
-    <Version>0.4.2.2</Version>
+    <Version>0.4.2.3</Version>
     <InformationalVersion>0.4.2.2</InformationalVersion>
     <Authors>CansolAqr_</Authors>
     <Description>CAS.VisionHelper - 敌人 / 任务物品屏幕标记（SPT 客户端模组）</Description>

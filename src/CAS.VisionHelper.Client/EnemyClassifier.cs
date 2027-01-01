@@ -220,7 +220,8 @@ namespace CAS.VisionHelper.Client
 
             if (role.IndexOf("arena", StringComparison.Ordinal) >= 0)
             {
-                label = "ARENA";
+                // ArenaFighter（清场小队）与 ArenaFighterEvent（劫掠者）分开，对应官方中文名
+                label = role.IndexOf("event", StringComparison.Ordinal) >= 0 ? "PILLAGER" : "ARENA";
                 return FactionKind.Raider;
             }
 
@@ -228,54 +229,61 @@ namespace CAS.VisionHelper.Client
         }
 
         /// <summary>
-        /// 把内部英文阵营标签翻译为标记上显示的中文名。
-        /// 已有预设项的阵营复用 EnemyPageConfig.PresetFactionName（与设置页保持一致），
-        /// 其余未单列到预设里的角色给出对应的中文名。
+        /// 把内部英文阵营标签翻译为标记上显示的中文名（只保留中文，不带英文括注）。
+        /// 用词以 SPT 数据自带的 zh 本地化（ch.json）为准：
+        ///   ScavRole/PmcBot=掠夺者、ScavRole/ExUsec=游荡者、ScavRole/Follower=保镖、
+        ///   ScavRole/Sentry=守军、ScavRole/VSRF=俄军、ScavRole/BlackDivision=黑色军团、
+        ///   ScavRole/Marksman=狙击手、ScavRole/infected*=感染者、ScavRole/Civilian=平民、
+        ///   ScavRole/ArenaFighter=清场小队、ScavRole/ArenaFighterEvent=劫掠者；
+        ///   Scav 取教程/任务文本中的「拾荒者」；Cultist 取「邪教徒」；Santa 取「圣诞老人」。
+        /// USEC / BEAR 按约定保留原缩写（官方中文同样保留），BTR 为载具专名亦保留。
         /// </summary>
         internal static string DisplayLabel(string label)
         {
             switch (label)
             {
                 case "USEC":
-                    return EnemyPageConfig.PresetFactionName("Usec");
+                    return "USEC";
                 case "BEAR":
-                    return EnemyPageConfig.PresetFactionName("Bear");
+                    return "BEAR";
                 case "SCAV":
-                    return EnemyPageConfig.PresetFactionName("Scav");
+                    return "拾荒者";
                 case "RAIDER":
-                    return EnemyPageConfig.PresetFactionName("Raider");
+                    return "掠夺者";
                 case "BLACK DIV":
-                    return EnemyPageConfig.PresetFactionName("BlackDiv");
+                    return "黑色军团";
                 case "ROGUE":
-                    return EnemyPageConfig.PresetFactionName("Rogue");
+                    return "游荡者";
                 case "MARKSMAN":
-                    return EnemyPageConfig.PresetFactionName("Sniper");
+                    return "狙击手";
                 case "BTR":
-                    return EnemyPageConfig.PresetFactionName("Btr");
+                    return "BTR";
                 case "CIVILIAN":
-                    return EnemyPageConfig.PresetFactionName("Civilian");
+                    return "平民";
                 case "BOSS":
-                    return EnemyPageConfig.PresetFactionName("Boss");
+                    return "首领";
                 case "GUARD":
-                    return EnemyPageConfig.PresetFactionName("Guard");
+                    return "保镖";
                 case "CULTIST":
-                    return EnemyPageConfig.PresetFactionName("Cultist");
+                    return "邪教徒";
                 case "INFECTED":
-                    return EnemyPageConfig.PresetFactionName("Infected");
+                    return "感染者";
                 case "SANTA":
-                    return "圣诞老人（SANTA）";
+                    return "圣诞老人";
                 case "SENTRY":
-                    return "哨兵（SENTRY）";
+                    return "守军";
                 case "SPIRIT":
-                    return "幽灵（SPIRIT）";
+                    return "幽灵";
                 case "PEACEKEEPER":
-                    return "维和者（PEACEKEEPER）";
+                    return "维和者";
                 case "SNIPER":
-                    return "狙击手（SNIPER）";
+                    return "狙击手";
                 case "MILITARY":
-                    return "军方（MILITARY）";
+                    return "俄军";
                 case "ARENA":
-                    return "竞技场（ARENA）";
+                    return "清场小队";
+                case "PILLAGER":
+                    return "劫掠者";
                 default:
                     return label ?? string.Empty;
             }
