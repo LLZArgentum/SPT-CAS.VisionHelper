@@ -107,3 +107,20 @@
 - `帧时/峰` 峰值从 170–260 ms 降到几十 ms 内；
 - `候选` 从 55–76 ms/s 降到 15 ms/s 以下；
 - 同时用 `nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv` 观察 GPU 占用；用任务管理器看可用内存与缺页。
+
+## 六、2027-01-01 22:20 已应用的设置（DLSS / Reflex）
+
+按用户决定：森林刷怪配置不改；DLSS、Reflex 已通过游戏内设置界面实际修改并保存（备份 `SPT_Runtime/user/sptSettings/Graphics.ini.bak-20270101-before-dlss-reflex`）。
+
+`Graphics.ini` 最终差异（仅 3 项）：
+
+| 键 | 修改前 | 修改后 |
+| --- | --- | --- |
+| `NVidiaReflex` | `Off` | `On`（游戏内显示「开启」） |
+| `DLSSMode` | `Off` | `Balanced`（游戏内显示「均衡」） |
+| `DLSSEnabled` | `false` | `true` |
+
+- 说明：先按 `Performance` 手写 INI 时被游戏归一化为「均衡」；在游戏「设置 → 图像」中确认「性能」「极致性能」两档在 1920×1080 下为灰显不可选，可选最高性能档为「均衡」（内部渲染 1280×720，再超分到 1920×1080）。DLSS 预设保持 `M`，抗锯齿随 DLSS 自动锁定为关闭（灰显）。
+- 截图：`docs/perf-2027-01-01/graphics-dlss-reflex.png`（图像设置页：NVIDIA DLSS 均衡、DLSS 预设 M、NVIDIA Reflex 低延迟 开启）。
+- 其余画质项未动（垂直同步关、整体可见度 400、LOD 2、纹理/阴影低、体积光关、SSR 关、HBAO 最佳性能、各向异性过滤关、锐化 0、帧上限 85 未取消限制）。
+- 系统项（HAGS、GameDVR、NVIDIA 控制面板、后台程序）未由脚本修改，操作位置见交付说明。
