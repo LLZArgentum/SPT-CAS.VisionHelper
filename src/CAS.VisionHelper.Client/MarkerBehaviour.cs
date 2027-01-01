@@ -119,9 +119,11 @@ namespace CAS.VisionHelper.Client
         private bool _itemTickPending;
         private string _itemMode = "始终";
 
-        // 转移点：FindObjectsOfType 代价高，改为每 3 秒扫描一次并缓存
+        // 转移点：FindObjectsOfType 会遍历整个场景（实测森林 150–250ms/次），
+        // 改为每局只扫描一次并缓存；只有首次结果为空时才短间隔补扫（最多 3 次）
         private EFT.Interactive.TransitPoint[] _transitCache;
         private float _nextTransitScanAt;
+        private int _transitScanAttempts;
 
         // 性能统计（每 10 秒输出一次）
         private float _perfWindowStart = -1f;
@@ -431,6 +433,7 @@ namespace CAS.VisionHelper.Client
                 _unmatchedQuestItemTemplates.Clear();
                 _transitCache = null;
                 _nextTransitScanAt = 0f;
+                _transitScanAttempts = 0;
                 _perfWindowStart = -1f;
                 Occlusion.ResetForWorld(world);
                 Occlusion.ResetRaycastCount();
@@ -864,15 +867,19 @@ namespace CAS.VisionHelper.Client
         }
 
         /// <summary>
-        /// 转移点：场景里数量很少，直接 FindObjectsOfType（带 inactive），
-        /// 可用性看 TransitPoint.IsActive && Enabled。
+        /// 转移点：场景里数量很少，FindObjectsOfType（带 inactive）只在进局后扫描一次并缓存，
+        /// 之后每帧只读取缓存对象的实时状态（IsActive && Enabled）。
+        /// 之前每 3 秒重扫一次，在大地图上每次要 150–250ms，是「每 10 秒峰值帧时」的主因。
         /// </summary>
         private void RefreshTransitPoints(Vector3 mePos)
         {
             float now = Time.unscaledTime;
-            if (_transitCache == null || now >= _nextTransitScanAt)
+            bool needScan = _transitCache == null
+                            || (_transitCache.Length == 0 && _transitScanAttempts < 3 && now >= _nextTransitScanAt);
+            if (needScan)
             {
-                _nextTransitScanAt = now + 3f;
+                _transitScanAttempts++;
+                _nextTransitScanAt = now + 20f;
                 try
                 {
                     _transitCache = UnityEngine.Object.FindObjectsOfType<EFT.Interactive.TransitPoint>(true);

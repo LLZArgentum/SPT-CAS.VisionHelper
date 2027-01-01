@@ -142,7 +142,8 @@ namespace CAS.VisionHelper.Client
         {
             if (_placements == null || now >= _nextRefreshAt)
             {
-                _nextRefreshAt = now + 0.75f;
+                // 任务状态不会以 0.75 秒为单位变化；重建会分配若干字典/字符串，放宽到 1.5 秒降低 GC 压力
+                _nextRefreshAt = now + 1.5f;
                 Rebuild(me);
             }
         }
