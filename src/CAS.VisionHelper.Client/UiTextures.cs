@@ -146,19 +146,35 @@ namespace CAS.VisionHelper.Client
             return tex;
         }
 
-        /// <summary>纯色圆角矩形（单一颜色，缓存）。</summary>
+        /// <summary>
+        /// 纯色圆角矩形（单一颜色，缓存）。默认使用连续曲率（超椭圆，n=4）圆角；
+        /// 需要普通圆弧或 stadium 形状时用 <see cref="SquircleColor"/> 显式指定指数。
+        /// </summary>
         internal static Texture2D RoundedColor(int width, int height, int radius, Color color)
         {
-            string key = $"rrc:{width}x{height}:{radius}:{ColorKey(color)}";
+            return SquircleColor(width, height, radius, color, 4.0f, 15);
+        }
+
+        /// <summary>
+        /// 连续曲率圆角矩形（squircle / 超椭圆角）：|qx/r|^n + |qy/r|^n &lt;= 1。
+        /// n 越大越接近方形，n=2 即普通圆弧（stadium 端点用 n=2、r=h/2）。
+        /// corners 位掩码：1=左上 2=右上 4=右下 8=左下（15 为四角全圆）。
+        /// </summary>
+        internal static Texture2D SquircleColor(int width, int height, int radius, Color color,
+            float n = 4.0f, int corners = 15)
+        {
+            width = Mathf.Max(1, width);
+            height = Mathf.Max(1, height);
+            int maxRadius = Mathf.Min(width, height) / 2;
+            int r = Mathf.Clamp(radius, 0, Mathf.Max(0, maxRadius));
+            n = Mathf.Clamp(n, 2.0f, 8.0f);
+
+            string key = $"sqc:{width}x{height}:{r}:{n:0.0}:{corners}:{ColorKey(color)}";
             Texture2D cached;
             if (Cache.TryGetValue(key, out cached) && cached != null)
             {
                 return cached;
             }
-
-            float hw = width * 0.5f;
-            float hh = height * 0.5f;
-            float r = Mathf.Min(radius, Mathf.Min(hw, hh));
 
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
             tex.hideFlags = HideFlags.HideAndDontSave;
@@ -166,13 +182,79 @@ namespace CAS.VisionHelper.Client
             tex.wrapMode = TextureWrapMode.Clamp;
 
             var pixels = new Color32[width * height];
-            for (int y = 0; y < height; y++)
+            if (r <= 0)
             {
-                for (int x = 0; x < width; x++)
+                Color32 solid = Tint(color, 1f);
+                for (int i = 0; i < pixels.Length; i++)
                 {
-                    float d = SdRoundBox(x + 0.5f, y + 0.5f, hw, hh, hw, hh, r);
-                    float a = Mathf.Clamp01(0.5f - d);
-                    pixels[y * width + x] = Tint(color, a);
+                    pixels[i] = solid;
+                }
+            }
+            else
+            {
+                float hw = width * 0.5f;
+                float hh = height * 0.5f;
+                float innerW = hw - r;
+                float innerH = hh - r;
+                for (int y = 0; y < height; y++)
+                {
+                    // 贴图 y=0 在底部，换算成上原点坐标来判断角位
+                    float sy = height - (y + 0.5f);
+                    for (int x = 0; x < width; x++)
+                    {
+                        float sx = x + 0.5f;
+                        float qx = Mathf.Abs(sx - hw) - innerW;
+                        float qy = Mathf.Abs(sy - hh) - innerH;
+
+                        float alpha;
+                        if (qx <= 0f || qy <= 0f)
+                        {
+                            alpha = 1f;
+                        }
+                        else
+                        {
+                            bool top = sy < hh;
+                            bool left = sx < hw;
+                            int bit = top ? (left ? 1 : 2) : (left ? 8 : 4);
+                            if ((corners & bit) == 0)
+                            {
+                                alpha = 1f;
+                            }
+                            else
+                            {
+                                // 角部像素做 3x3 超采样抗锯齿
+                                int inside = 0;
+                                const int ss = 3;
+                                for (int iy = 0; iy < ss; iy++)
+                                {
+                                    float py = sy + (iy - 1) * (1f / ss);
+                                    float fy = Mathf.Abs(py - hh) - innerH;
+                                    for (int ix = 0; ix < ss; ix++)
+                                    {
+                                        float px = sx + (ix - 1) * (1f / ss);
+                                        float fx = Mathf.Abs(px - hw) - innerW;
+                                        if (fx <= 0f || fy <= 0f)
+                                        {
+                                            inside++;
+                                        }
+                                        else
+                                        {
+                                            float u = fx / r;
+                                            float v = fy / r;
+                                            if (Mathf.Pow(u, n) + Mathf.Pow(v, n) <= 1f)
+                                            {
+                                                inside++;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                alpha = inside / (float)(ss * ss);
+                            }
+                        }
+
+                        pixels[y * width + x] = Tint(color, alpha);
+                    }
                 }
             }
 

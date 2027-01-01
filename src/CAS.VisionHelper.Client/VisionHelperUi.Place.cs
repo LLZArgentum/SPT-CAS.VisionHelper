@@ -9,10 +9,7 @@ namespace CAS.VisionHelper.Client
     /// </summary>
     internal static partial class VisionHelperUi
     {
-        private static float _placeScroll;
         private static TargetInfo[] _placePreview;
-        private static string _placeNote;
-        private static float _placeNoteUntil;
 
         private static readonly string[] PlaceDistanceOptions =
         {
@@ -26,318 +23,462 @@ namespace CAS.VisionHelper.Client
 
         private static void DrawPlacePage()
         {
-            float x = _window.x + ContentX;
-            float y = _window.y;
-
-            // 头部
-            GUI.DrawTexture(new Rect(x, y + U(28f), U(32f), U(32f)), UiTextures.FromResource("flag.png"));
-            GUI.Label(new Rect(x + U(42f), y + U(28f), U(420f), U(34f)), "地点标记",
-                Style(UInt(22f), TextPrimary, FontStyle.Bold));
-
-            // 预览：四个标记从左到右 = 任务地点 / 撤离点 / 转移点 / 路径点
-            float previewY = y + U(78f);
-            float previewH = U(112f);
-            DrawPlacePreview(new Rect(x, previewY, W - ContentX - RightPad, previewH));
-
             PlacePageConfig config = PlacePageConfig.Current;
             bool on = Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value;
+            string hotkey = EnemyPageConfig.KeyLabel(config.Hotkey);
 
-            Color titleColor = on ? TextPrimary : Dim(TextPrimary);
-            Color descColor = on ? TextSecondary : Dim(TextSecondary);
+            DrawTopBar("画面标记", "地点标记", on ? "已启用" : "已停用", on, "place", hotkey);
 
-            // 底部内容区：超出窗口时滚动
-            float absTop = y + U(206f);
-            const float rowH = 40f;
-            float refreshRows = _placeRefreshExpanded ? U(28f) * 5f : 0f;
-            float presetRows = _placePresetExpanded ? U(42f) * 6f : 0f;
-            float contentHeight = U(rowH) + U(38f) + refreshRows + U(8f) + U(40f) + U(40f)
-                                  + U(44f) + U(40f) + presetRows + U(36f);
+            float x = DsContentX;
+            float y = DrawPageTitle("地点标记", "任务地点、撤离点、转移点与临时路径点", "flag.png", false);
+            float bottom = _window.y + H - U(22f);
+            float gridH = Mathf.Max(U(320f), bottom - y);
+            float leftW = U(310f);
+            float gap = U(16f);
 
-            var viewport = new Rect(0f, absTop, Screen.width, H - (absTop - y) - U(8f));
-            BeginScrollArea(viewport, contentHeight, ref _placeScroll);
+            DrawPlaceLeftCard(new Rect(x, y, leftW, gridH), on, config);
+            DrawPlaceRightCard(new Rect(x + leftW + gap, y, DsContentW - leftW - gap, gridH), on, config);
+        }
 
-            y = y - absTop - _placeScroll;
+        private static void DrawPlaceLeftCard(Rect rect, bool on, PlacePageConfig config)
+        {
+            DsCard(rect, 16f, PanelBg, Divider, NCard);
+            float pad = U(14f);
+            float ix = rect.x + pad;
+            float iw = rect.width - pad * 2f;
+            float captionH = U(20f);
+            float rowH = U(25f);
+            float stageH = Mathf.Max(U(84f), rect.height - pad * 2f - captionH - rowH * 9f - U(8f));
 
-            float rowY = y + U(206f);
-            float refreshY = rowY + U(40f);
-            float afterRefresh = refreshY + U(38f) + (_placeRefreshExpanded ? U(28f) * 5f : 0f);
-            float distY = afterRefresh + U(8f);
-            float occY = distY + U(40f);
-            float preciseY = occY + U(40f);
-            float sectionY = preciseY + U(44f);
-            float storyQuestY = sectionY + U(40f);
-            float sideQuestY = storyQuestY + U(42f);
-            float extractY = sideQuestY + U(42f);
-            float transitY = extractY + U(42f);
-            float waypointY = transitY + U(42f);
-            float tempY = waypointY + U(42f);
+            var stage = new Rect(ix, rect.y + pad, iw, stageH);
+            DsSq(stage.x - U(1f), stage.y - U(1f), stage.width + U(2f), stage.height + U(2f), 13f, Divider, NCard);
+            DrawPlacePreview(stage);
 
-            // 应用地点标记（热键 + 开关）
-            Badge(x, rowY + U(4f), "io.png");
-            GUI.Label(new Rect(x + U(48f), rowY, U(420f), U(24f)), "应用地点标记",
-                Style(UInt(15f), TextPrimary));
-            GUI.Label(new Rect(x + U(48f), rowY + U(22f), U(460f), U(18f)), "启用此功能",
-                Style(UInt(10f), TextSecondary));
+            float capY = stage.yMax + U(3f);
+            DsLabel(ix, capY, iw * 0.5f, captionH, "实时预览", 9f, TextSecondary);
+            string mode = EnemyPageConfig.NormalizeMode(config.RefreshMode);
+            DsLabel(ix, capY, iw, captionH, "刷新：" + mode, 9f, TextFaint, false, TextAnchor.MiddleRight);
 
-            var hotkeyRect = new Rect(_window.x + W - RightPad - U(44f) - U(12f) - U(64f), rowY + U(5f),
-                U(64f), U(24f));
-            if (KeybindButton(hotkeyRect, "place", EnemyPageConfig.KeyLabel(config.Hotkey), false))
+            float ry = rect.y + pad + stageH + captionH + U(6f);
+
+            // 应用地点标记
+            DsLabel(ix, ry, iw - U(48f), rowH, "应用地点标记", 10f, TextPrimary);
+            if (DsSwitch("placeEnabled", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f)),
+                    on, _closing))
             {
-                _capturingKeyId = "place";
+                bool old = on;
+                RecordUndo(() => Settings.LocationMarkersEnabled.Value = old);
+                Settings.LocationMarkersEnabled.Value = !old;
             }
 
-            var track = new Rect(_window.x + W - RightPad - U(44f), rowY + U(5f), U(44f), U(24f));
-            if (ToggleSwitch("placeEnabled", track, on, _closing))
+            ry += rowH;
+            DsLine(ix, ix + iw, ry - U(1f), Divider);
+
+            // 刷新配置
+            bool periodEnabled = on && mode == "周期";
+            bool refreshKeyEnabled = on && mode != "始终";
+            DsLabel(ix, ry, U(90f), rowH, "刷新策略", 10f, on ? TextPrimary : TextFaint);
+            Dropdown(new Rect(ix + iw - U(96f), ry + (rowH - U(24f)) * 0.5f, U(96f), U(24f)), "placeRefreshMode",
+                mode, EnemyPageConfig.RefreshModes,
+                v =>
+                {
+                    string oldMode = config.RefreshMode;
+                    string oldFade = config.Fade;
+                    RecordUndo(() =>
+                    {
+                        config.RefreshMode = oldMode;
+                        config.Fade = oldFade;
+                        config.Save();
+                    });
+                    config.RefreshMode = EnemyPageConfig.NormalizeMode(v);
+                    config.Fade = EnemyPageConfig.NormalizeFade(config.Fade, config.RefreshSeconds);
+                    config.Save();
+                },
+                null, on && !_closing && !_inputBlocked);
+
+            ry += rowH;
+            DsLabel(ix, ry, U(110f), rowH, "强制刷新热键", 10f, refreshKeyEnabled ? TextPrimary : TextFaint);
+            string refreshKey = EnemyPageConfig.KeyLabel(config.RefreshHotkey);
+            float kw = Mathf.Max(U(34f), DsMeasure(refreshKey, 10f, true, true).x + U(12f));
+            if (DsKeycapButton(new Rect(ix + iw - kw, ry + (rowH - U(22f)) * 0.5f, kw, U(22f)), "placeRefresh",
+                    refreshKey, !refreshKeyEnabled || _closing))
             {
-                RecordUndo(() => Settings.LocationMarkersEnabled.Value = on);
-                Settings.LocationMarkersEnabled.Value = !on;
+                _capturingKeyId = "placeRefresh";
             }
 
-            // 标记刷新配置（可折叠：策略 / 热键 / 周期 / 渐隐）
-            DrawPlaceRefreshBlock(x, refreshY, on, titleColor, descColor);
+            ry += rowH;
+            DsLabel(ix, ry, U(110f), rowH, "刷新周期（秒）", 10f, periodEnabled ? TextPrimary : TextFaint);
+            string periodText = Mathf.RoundToInt(config.EffectivePeriod).ToString();
+            Dropdown(new Rect(ix + iw - U(74f), ry + (rowH - U(24f)) * 0.5f, U(74f), U(24f)), "placeRefreshPeriod",
+                periodText, PlacePeriodOptions,
+                v =>
+                {
+                    float parsed;
+                    if (!float.TryParse(v, out parsed))
+                    {
+                        return;
+                    }
 
-            // 标记距离配置
-            DrawDistanceRow(x, distY, on, titleColor, descColor);
+                    float oldSeconds = config.RefreshSeconds;
+                    RecordUndo(() =>
+                    {
+                        config.RefreshSeconds = oldSeconds;
+                        config.Save();
+                    });
+                    config.RefreshSeconds = Mathf.Clamp(parsed, 1f, 100f);
+                    config.Save();
+                },
+                null, periodEnabled && !_closing && !_inputBlocked);
 
-            // 遮挡剔除
-            Badge(x, occY + U(4f), "occlusion.png");
-            GUI.Label(new Rect(x + U(48f), occY, U(420f), U(24f)), "遮挡剔除",
-                Style(UInt(15f), titleColor));
-            GUI.Label(new Rect(x + U(48f), occY + U(22f), U(520f), U(18f)), "剔除被有明显障碍物遮挡的目标",
-                Style(UInt(10f), descColor));
+            ry += rowH;
+            DsLabel(ix, ry, U(90f), rowH, "渐隐", 10f, periodEnabled ? TextPrimary : TextFaint);
+            float currentPeriod = Mathf.Clamp(config.RefreshSeconds, 1f, 100f);
+            Dropdown(new Rect(ix + iw - U(96f), ry + (rowH - U(24f)) * 0.5f, U(96f), U(24f)), "placeFade",
+                EnemyPageConfig.NormalizeFade(config.Fade, currentPeriod), EnemyPageConfig.FadeOptions,
+                v =>
+                {
+                    string oldFade = config.Fade;
+                    RecordUndo(() =>
+                    {
+                        config.Fade = oldFade;
+                        config.Save();
+                    });
+                    config.Fade = EnemyPageConfig.NormalizeFade(v, config.RefreshSeconds);
+                    config.Save();
+                },
+                option => !(option == "短周期" && currentPeriod <= 5f),
+                periodEnabled && !_closing && !_inputBlocked);
 
-            bool cull = Settings.QuestLocationIgnoreOcclusion == null
-                        || !Settings.QuestLocationIgnoreOcclusion.Value;
-            var occTrack = new Rect(_window.x + W - RightPad - U(44f), occY + U(5f), U(44f), U(24f));
-            if (ToggleSwitch("placeOcclusion", occTrack, cull, !on || _closing))
+            ry += rowH;
+            DsLabel(ix, ry, iw - U(48f), rowH, "启用刷新跟踪", 10f, on ? TextPrimary : TextFaint);
+            if (DsSwitch("placeTrackRefresh", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f),
+                    U(22f)), config.TrackRefresh, !on || _closing))
+            {
+                bool oldTrack = config.TrackRefresh;
+                RecordUndo(() =>
+                {
+                    config.TrackRefresh = oldTrack;
+                    config.Save();
+                });
+                config.TrackRefresh = !oldTrack;
+                config.Save();
+            }
+
+            ry += rowH;
+            DsLine(ix, ix + iw, ry - U(1f), Divider);
+
+            // 标记距离（全局 Settings.MaxDistance）
+            DsLabel(ix, ry, U(90f), rowH, "标记距离", 10f, on ? TextPrimary : TextFaint);
+            float current = Settings.MaxDistance != null ? Settings.MaxDistance.Value : 400f;
+            Dropdown(new Rect(ix + iw - U(78f), ry + (rowH - U(24f)) * 0.5f, U(78f), U(24f)), "placeDistance",
+                Mathf.RoundToInt(current).ToString(), PlaceDistanceOptions,
+                v =>
+                {
+                    float parsed;
+                    if (!float.TryParse(v, out parsed))
+                    {
+                        return;
+                    }
+
+                    float oldValue = Settings.MaxDistance.Value;
+                    RecordUndo(() => Settings.MaxDistance.Value = oldValue);
+                    Settings.MaxDistance.Value = Mathf.Clamp(parsed, 20f, 2000f);
+                },
+                null, on && !_closing && !_inputBlocked);
+
+            ry += rowH;
+            DsLabel(ix, ry, iw - U(48f), rowH, "遮挡剔除", 10f, on ? TextPrimary : TextFaint);
+            bool cull = Settings.QuestLocationIgnoreOcclusion == null || !Settings.QuestLocationIgnoreOcclusion.Value;
+            if (DsSwitch("placeOcclusion", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f),
+                    U(22f)), cull, !on || _closing))
             {
                 bool oldValue = Settings.QuestLocationIgnoreOcclusion.Value;
                 RecordUndo(() => Settings.QuestLocationIgnoreOcclusion.Value = oldValue);
                 Settings.QuestLocationIgnoreOcclusion.Value = !oldValue;
             }
 
-            // 精确标记（地点中心圆点，与敌人/物品共用同一开关）
-            Badge(x, preciseY + U(4f), "circle.png");
-            GUI.Label(new Rect(x + U(48f), preciseY, U(420f), U(24f)), "精确标记",
-                Style(UInt(15f), titleColor));
-            GUI.Label(new Rect(x + U(48f), preciseY + U(22f), U(520f), U(18f)), "使用小圆点标记地点中心位置",
-                Style(UInt(10f), descColor));
-
-            var preciseTrack = new Rect(_window.x + W - RightPad - U(44f), preciseY + U(5f), U(44f), U(24f));
-            if (ToggleSwitch("placePrecise", preciseTrack, Settings.ShowMarkerPoint.Value, !on || _closing))
+            ry += rowH;
+            DsLabel(ix, ry, iw - U(48f), rowH, "精确标记", 10f, on ? TextPrimary : TextFaint);
+            if (DsSwitch("placePrecise", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f)),
+                    Settings.ShowMarkerPoint.Value, !on || _closing))
             {
                 bool oldValue = Settings.ShowMarkerPoint.Value;
                 RecordUndo(() => Settings.ShowMarkerPoint.Value = oldValue);
                 Settings.ShowMarkerPoint.Value = !oldValue;
             }
+        }
 
+        private static void DrawPlaceRightCard(Rect rect, bool on, PlacePageConfig config)
+        {
+            DsCard(rect, 16f, PanelBg, Divider, NCard);
+            float ix = rect.x + U(16f);
+            float iw = rect.width - U(32f);
+            float y = rect.y + U(12f);
+            float bottom = rect.yMax - U(12f);
 
-            // 预设配置（可折叠）
-            DrawPresetHeader(x, sectionY, on, titleColor, descColor,
-                "地点标记预设配置", "配置各类地点的显示与配色",
-                ref _placePresetExpanded, "placePresetInline");
-
-            if (!_placePresetExpanded)
-            {
-                EndScrollArea(viewport, contentHeight, ref _placeScroll);
-                return;
-            }
-
-            // 主线剧情任务地点
-            DrawPlaceTypeRow(x, storyQuestY, "主线剧情任务地点", "标记主线剧情要求到达或行动的地点", on,
-                config.StoryQuestEnabled,
-                v =>
+            y = DrawPlaceSectionHeader(ix, y, iw, "任务地点", "主线剧情与支线任务要求到达 / 行动的位置");
+            y = DrawPlaceSimpleRow(ix, y, iw, "主线剧情任务地点", "标记主线剧情要求到达或行动的地点", on,
+                config.StoryQuestEnabled, v =>
                 {
-                    bool oldValue = config.StoryQuestEnabled;
+                    bool old = config.StoryQuestEnabled;
                     RecordUndo(() =>
                     {
-                        config.StoryQuestEnabled = oldValue;
+                        config.StoryQuestEnabled = old;
                         config.Save();
                     });
                     config.StoryQuestEnabled = v;
                     config.Save();
-                },
-                "主线剧情任务地点颜色",
-                new ColorPair
+                }, config.StoryQuestColor, () => OpenColorModalFor("主线剧情任务地点颜色",
+                    config.StoryQuestColor, () => config.StoryQuestColor, hex =>
+                    {
+                        config.StoryQuestColor = hex;
+                        config.Save();
+                    }));
+            y = DrawPlaceSimpleRow(ix, y, iw, "支线任务地点", "标记支线任务要求到达或行动的地点", on,
+                config.QuestEnabled, v =>
                 {
-                    GetA = () => config.StoryQuestColorValue,
-                    GetU = null,
-                    OpenA = () => OpenColorModalFor("主线剧情任务地点颜色", config.StoryQuestColor,
-                        () => config.StoryQuestColor,
-                        hex => { config.StoryQuestColor = hex; config.Save(); }),
-                    OpenU = null
-                },
-                null);
-
-            // 支线任务地点
-            DrawPlaceTypeRow(x, sideQuestY, "支线任务地点", "标记支线任务要求到达或行动的地点", on,
-                config.QuestEnabled,
-                v =>
-                {
-                    bool oldValue = config.QuestEnabled;
+                    bool old = config.QuestEnabled;
                     RecordUndo(() =>
                     {
-                        config.QuestEnabled = oldValue;
+                        config.QuestEnabled = old;
                         config.Save();
                     });
                     config.QuestEnabled = v;
                     config.Save();
-                },
-                "支线任务地点颜色",
-                new ColorPair
-                {
-                    GetA = () => config.QuestColorValue,
-                    GetU = null,
-                    OpenA = () => OpenColorModalFor("支线任务地点颜色", config.QuestColor,
-                        () => config.QuestColor,
-                        hex => { config.QuestColor = hex; config.Save(); }),
-                    OpenU = null
-                },
-                null);
+                }, config.QuestColor, () => OpenColorModalFor("支线任务地点颜色", config.QuestColor,
+                    () => config.QuestColor, hex =>
+                    {
+                        config.QuestColor = hex;
+                        config.Save();
+                    }));
 
-            // 撤离点（A 可用 / U 不可用，各自独立的显示开关与配色）
-            DrawPlaceTypeRow(x, extractY, "撤离点", "分别控制可用 / 不可用撤离点的显示与配色", on,
-                config.ExtractEnabled,
-                v =>
+            y += U(2f);
+            y = DrawPlaceSectionHeader(ix, y, iw, "撤离点 / 转移点", "可用（A）与不可用（U）独立显示与配色");
+            y = DrawPlaceDualRow(ix, y, iw, "撤离点", "分别控制可用 / 不可用撤离点的显示与配色", on,
+                config.ExtractEnabled, v =>
                 {
-                    bool oldValue = config.ExtractEnabled;
+                    bool old = config.ExtractEnabled;
                     RecordUndo(() =>
                     {
-                        config.ExtractEnabled = oldValue;
+                        config.ExtractEnabled = old;
                         config.Save();
                     });
                     config.ExtractEnabled = v;
                     config.Save();
-                },
-                "撤离点可用色",
-                new ColorPair
+                }, config.ExtractAvailableColor, () => OpenColorModalFor("撤离点可用色",
+                    config.ExtractAvailableColor, () => config.ExtractAvailableColor, hex =>
+                    {
+                        config.ExtractAvailableColor = hex;
+                        config.Save();
+                    }),
+                config.ExtractUnavailableEnabled, v =>
                 {
-                    GetA = () => config.ExtractAvailableColorValue,
-                    GetU = () => config.ExtractUnavailableColorValue,
-                    OpenA = () => OpenColorModalFor("撤离点可用色", config.ExtractAvailableColor,
-                        () => config.ExtractAvailableColor,
-                        hex => { config.ExtractAvailableColor = hex; config.Save(); }),
-                    OpenU = () => OpenColorModalFor("撤离点不可用色", config.ExtractUnavailableColor,
-                        () => config.ExtractUnavailableColor,
-                        hex => { config.ExtractUnavailableColor = hex; config.Save(); })
-                },
-                null,
-                config.ExtractUnavailableEnabled,
-                v =>
-                {
-                    bool oldValue = config.ExtractUnavailableEnabled;
+                    bool old = config.ExtractUnavailableEnabled;
                     RecordUndo(() =>
                     {
-                        config.ExtractUnavailableEnabled = oldValue;
+                        config.ExtractUnavailableEnabled = old;
                         config.Save();
                     });
                     config.ExtractUnavailableEnabled = v;
                     config.Save();
-                });
-
-            // 转移点（A 可用 / U 不可用，各自独立的显示开关与配色）
-            DrawPlaceTypeRow(x, transitY, "转移点", "分别控制可用 / 不可用转移点的显示与配色", on,
-                config.TransitEnabled,
-                v =>
+                }, config.ExtractUnavailableColor, () => OpenColorModalFor("撤离点不可用色",
+                    config.ExtractUnavailableColor, () => config.ExtractUnavailableColor, hex =>
+                    {
+                        config.ExtractUnavailableColor = hex;
+                        config.Save();
+                    }));
+            y = DrawPlaceDualRow(ix, y, iw, "转移点", "分别控制可用 / 不可用转移点的显示与配色", on,
+                config.TransitEnabled, v =>
                 {
-                    bool oldValue = config.TransitEnabled;
+                    bool old = config.TransitEnabled;
                     RecordUndo(() =>
                     {
-                        config.TransitEnabled = oldValue;
+                        config.TransitEnabled = old;
                         config.Save();
                     });
                     config.TransitEnabled = v;
                     config.Save();
-                },
-                "转移点可用色",
-                new ColorPair
+                }, config.TransitAvailableColor, () => OpenColorModalFor("转移点可用色",
+                    config.TransitAvailableColor, () => config.TransitAvailableColor, hex =>
+                    {
+                        config.TransitAvailableColor = hex;
+                        config.Save();
+                    }),
+                config.TransitUnavailableEnabled, v =>
                 {
-                    GetA = () => config.TransitAvailableColorValue,
-                    GetU = () => config.TransitUnavailableColorValue,
-                    OpenA = () => OpenColorModalFor("转移点可用色", config.TransitAvailableColor,
-                        () => config.TransitAvailableColor,
-                        hex => { config.TransitAvailableColor = hex; config.Save(); }),
-                    OpenU = () => OpenColorModalFor("转移点不可用色", config.TransitUnavailableColor,
-                        () => config.TransitUnavailableColor,
-                        hex => { config.TransitUnavailableColor = hex; config.Save(); })
-                },
-                null,
-                config.TransitUnavailableEnabled,
-                v =>
-                {
-                    bool oldValue = config.TransitUnavailableEnabled;
+                    bool old = config.TransitUnavailableEnabled;
                     RecordUndo(() =>
                     {
-                        config.TransitUnavailableEnabled = oldValue;
+                        config.TransitUnavailableEnabled = old;
                         config.Save();
                     });
                     config.TransitUnavailableEnabled = v;
                     config.Save();
-                });
-
-            // 路径点（暂未实现功能：保留颜色与开关样式）
-            DrawPlaceTypeRow(x, waypointY, "路径点", "路径点功能暂未开放", on,
-                config.WaypointEnabled,
-                v =>
-                {
-                    bool oldValue = config.WaypointEnabled;
-                    RecordUndo(() =>
+                }, config.TransitUnavailableColor, () => OpenColorModalFor("转移点不可用色",
+                    config.TransitUnavailableColor, () => config.TransitUnavailableColor, hex =>
                     {
-                        config.WaypointEnabled = oldValue;
+                        config.TransitUnavailableColor = hex;
                         config.Save();
-                    });
-                    config.WaypointEnabled = v;
-                    config.Save();
-                },
-                "路径点颜色",
-                new ColorPair
-                {
-                    GetA = () => config.WaypointColorValue,
-                    GetU = null,
-                    OpenA = () => OpenColorModalFor("路径点颜色", config.WaypointColor,
-                        () => config.WaypointColor,
-                        hex => { config.WaypointColor = hex; config.Save(); }),
-                    OpenU = null
-                },
-                null, false, null, true);
+                    }));
 
-            // 临时路径点（热键记录，只保留最新一个）
-            DrawPlaceTypeRow(x, tempY, "临时路径点", "按热键在脚下记录 / 更新临时路径点", on,
-                config.TempWaypointEnabled,
-                v =>
-                {
-                    bool oldValue = config.TempWaypointEnabled;
-                    RecordUndo(() =>
-                    {
-                        config.TempWaypointEnabled = oldValue;
-                        config.Save();
-                    });
-                    config.TempWaypointEnabled = v;
-                    config.Save();
-                },
-                "临时路径点颜色",
-                new ColorPair
-                {
-                    GetA = () => config.TempWaypointColorValue,
-                    GetU = null,
-                    OpenA = () => OpenColorModalFor("临时路径点颜色", config.TempWaypointColor,
-                        () => config.TempWaypointColor,
-                        hex => { config.TempWaypointColor = hex; config.Save(); }),
-                    OpenU = null
-                },
-                new WaypointExtras
-                {
-                    OpenHotkey = () => { _capturingKeyId = "tempWaypoint"; },
-                    HotkeyLabel = EnemyPageConfig.KeyLabel(config.TempWaypointHotkey)
-                });
+            y += U(2f);
+            y = DrawPlaceSectionHeader(ix, y, iw, "路径点", "普通路径点暂未开放；临时路径点只保留最新一个");
+            y = DrawPlaceSimpleRow(ix, y, iw, "路径点", "路径点功能暂未开放（锁定关闭）", on,
+                config.WaypointEnabled, null, config.WaypointColor, null, true);
+            y = DrawPlaceTempRow(ix, y, iw, on, config);
 
-            EndScrollArea(viewport, contentHeight, ref _placeScroll);
-
-            if (!string.IsNullOrEmpty(_placeNote) && Time.unscaledTime < _placeNoteUntil)
+            if (y < bottom - U(4f))
             {
-                GUI.Label(new Rect(x, _window.y + H - U(34f), U(520f), U(20f)), _placeNote,
-                    Style(UInt(11f), TextSecondary));
+                DsLabel(ix, y + U(4f), iw, U(18f), "锁定项会显示原因并保持关闭；颜色块可点击修改。", 9f,
+                    TextFaint);
             }
+        }
+
+        private static float DrawPlaceSectionHeader(float ix, float y, float iw, string title, string desc)
+        {
+            float h = U(24f);
+            DsLabel(ix, y + U(2f), iw * 0.5f, U(18f), title, 11f, TextPrimary, true);
+            DsLabel(ix, y + U(2f), iw, U(18f), desc, 9f, TextSecondary, false, TextAnchor.MiddleRight, false,
+                true);
+            DsLine(ix, ix + iw, y + h - U(1f), Divider);
+            return y + h;
+        }
+
+        private static void DrawPlaceSwatch(Rect rect, string hex, bool enabled, Action onClick)
+        {
+            Color color;
+            if (!EnemyPageConfig.TryParseHex(hex, out color))
+            {
+                color = TextFaint;
+            }
+
+            DsSq(rect, 6f, color, NSwatch, 15, enabled ? 1f : 0.45f);
+            if (!enabled || onClick == null || _closing || _inputBlocked)
+            {
+                return;
+            }
+
+            bool hover = rect.Contains(Event.current.mousePosition);
+            if (hover)
+            {
+                DsSq(rect.x - U(2f), rect.y - U(2f), rect.width + U(4f), rect.height + U(4f), 8f, HoverBg,
+                    NControl);
+                DsSq(rect, 6f, color, NSwatch);
+            }
+
+            if (GUI.Button(rect, GUIContent.none, GUIStyle.none))
+            {
+                onClick();
+            }
+        }
+
+        private static float DrawPlaceSimpleRow(float ix, float y, float iw, string title, string desc, bool on,
+            bool value, Action<bool> setValue, string colorHex, Action openColor, bool locked = false)
+        {
+            float rowH = U(42f);
+            DsLabel(ix, y + U(4f), iw - U(150f), U(18f), title, 10.5f, on ? TextPrimary : TextFaint);
+            DsLabel(ix, y + U(21f), iw - U(150f), U(16f), desc, 9f, TextSecondary, false, TextAnchor.MiddleLeft,
+                false, true);
+
+            float right = ix + iw;
+            var sw = new Rect(right - U(40f), y + (rowH - U(22f)) * 0.5f, U(40f), U(22f));
+            if (locked)
+            {
+                DsSwitch("placeLocked_" + title, sw, false, true);
+                DsLabel(sw.x - U(76f), y + (rowH - U(18f)) * 0.5f, U(66f), U(18f), "已锁定", 9f, TextFaint,
+                    false, TextAnchor.MiddleRight);
+            }
+            else if (DsSwitch("placeType_" + title, sw, value, !on || _closing))
+            {
+                setValue(!value);
+            }
+
+            var swatch = new Rect(sw.x - U(10f) - U(18f), y + (rowH - U(18f)) * 0.5f, U(18f), U(18f));
+            DrawPlaceSwatch(swatch, colorHex, on && !locked, openColor);
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            return y + rowH;
+        }
+
+        private static float DrawPlaceDualRow(float ix, float y, float iw, string title, string desc, bool on,
+            bool valueA, Action<bool> setA, string colorA, Action openA,
+            bool valueU, Action<bool> setU, string colorU, Action openU)
+        {
+            float rowH = U(48f);
+            DsLabel(ix, y + U(5f), iw - U(180f), U(18f), title, 10.5f, on ? TextPrimary : TextFaint);
+            DsLabel(ix, y + U(23f), iw - U(180f), U(16f), desc, 9f, TextSecondary, false, TextAnchor.MiddleLeft,
+                false, true);
+
+            float cy = y + rowH * 0.5f;
+            float right = ix + iw;
+            // A 组（可用）在最右
+            var swA = new Rect(right - U(40f), cy - U(11f), U(40f), U(22f));
+            if (DsSwitch("placeA_" + title, swA, valueA, !on || _closing))
+            {
+                setA(!valueA);
+            }
+
+            var colorRectA = new Rect(swA.x - U(8f) - U(18f), cy - U(9f), U(18f), U(18f));
+            DrawPlaceSwatch(colorRectA, colorA, on, openA);
+            DsLabel(colorRectA.x - U(13f), cy - U(8f), U(10f), U(16f), "A", 8.5f, on ? TextSecondary : TextFaint,
+                true, TextAnchor.MiddleCenter);
+
+            // U 组（不可用）在 A 组左侧
+            float ux = colorRectA.x - U(13f) - U(6f) - U(40f);
+            var swU = new Rect(ux, cy - U(11f), U(40f), U(22f));
+            if (DsSwitch("placeU_" + title, swU, valueU, !on || _closing))
+            {
+                setU(!valueU);
+            }
+
+            var colorRectU = new Rect(swU.x - U(8f) - U(18f), cy - U(9f), U(18f), U(18f));
+            DrawPlaceSwatch(colorRectU, colorU, on, openU);
+            DsLabel(colorRectU.x - U(13f), cy - U(8f), U(10f), U(16f), "U", 8.5f, on ? TextSecondary : TextFaint,
+                true, TextAnchor.MiddleCenter);
+
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            return y + rowH;
+        }
+
+        private static float DrawPlaceTempRow(float ix, float y, float iw, bool on, PlacePageConfig config)
+        {
+            float rowH = U(42f);
+            DsLabel(ix, y + U(4f), iw - U(220f), U(18f), "临时路径点", 10.5f, on ? TextPrimary : TextFaint);
+            DsLabel(ix, y + U(21f), iw - U(220f), U(16f), "按热键在脚下记录 / 更新临时路径点", 9f, TextSecondary,
+                false, TextAnchor.MiddleLeft, false, true);
+
+            float right = ix + iw;
+            float cy = y + rowH * 0.5f;
+            var sw = new Rect(right - U(40f), cy - U(11f), U(40f), U(22f));
+            if (DsSwitch("placeType_临时路径点", sw, config.TempWaypointEnabled, !on || _closing))
+            {
+                bool old = config.TempWaypointEnabled;
+                RecordUndo(() =>
+                {
+                    config.TempWaypointEnabled = old;
+                    config.Save();
+                });
+                config.TempWaypointEnabled = !old;
+                config.Save();
+            }
+
+            var colorRect = new Rect(sw.x - U(8f) - U(18f), cy - U(9f), U(18f), U(18f));
+            DrawPlaceSwatch(colorRect, config.TempWaypointColor, on, () => OpenColorModalFor("临时路径点颜色",
+                config.TempWaypointColor, () => config.TempWaypointColor, hex =>
+                {
+                    config.TempWaypointColor = hex;
+                    config.Save();
+                }));
+
+            string hk = EnemyPageConfig.KeyLabel(config.TempWaypointHotkey);
+            float kw = Mathf.Max(U(34f), DsMeasure(hk, 10f, true, true).x + U(12f));
+            var keyRect = new Rect(colorRect.x - U(8f) - kw, cy - U(11f), kw, U(22f));
+            if (DsKeycapButton(keyRect, "tempWaypoint", hk, !on || _closing))
+            {
+                _capturingKeyId = "tempWaypoint";
+            }
+
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            return y + rowH;
         }
 
         private sealed class ColorPair

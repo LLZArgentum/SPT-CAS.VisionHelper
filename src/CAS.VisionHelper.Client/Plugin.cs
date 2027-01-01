@@ -30,7 +30,7 @@ namespace CAS.VisionHelper.Client
         /// BepInEx 上报的版本号：四段版本号（如 0.4.2.0），用于依赖判断。
         /// 完整版本见 <see cref="BuildVersion"/>。
         /// </summary>
-        public const string PluginVersion = "0.4.2.5";
+        public const string PluginVersion = "0.4.3.0";
 
         /// <summary>
         /// 完整版本（如 0.4.2.0）：写在新配置页面与发布包里。

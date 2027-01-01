@@ -1,0 +1,347 @@
+/* CAS VisionHelper UI Tokens
+ * Base: 900 x 560 logical px, rendered at 1.5x.
+ * Recommended variant: A.
+ * Use corner-shape where supported; otherwise use superellipse SVG mask/path.
+ */
+
+:root {
+  /* Color / A - Precision */
+  --cas-canvas: #0b0e11;
+  --cas-rail: #11161a;
+  --cas-header: #0f1317;
+  --cas-surface: #13181d;
+  --cas-surface-2: #191f25;
+  --cas-surface-3: #222a31;
+  --cas-border: #293139;
+  --cas-text: #f2f5f7;
+  --cas-muted: #98a3ad;
+  --cas-faint: #68737e;
+  --cas-accent: #b7e36a;
+  --cas-accent-ink: #17210a;
+  --cas-accent-soft: rgba(183, 227, 106, 0.11);
+  --cas-success: #6fcf97;
+  --cas-warning: #f0b35a;
+  --cas-danger: #ef6b6b;
+  --cas-focus: #b7e36a;
+
+  /* Typography */
+  --cas-font-sans: "Inter", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif;
+  --cas-font-mono: "Cascadia Code", "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  --cas-text-title: 800 24px/1.15 var(--cas-font-sans);
+  --cas-text-section: 750 16px/1.3 var(--cas-font-sans);
+  --cas-text-setting: 700 13px/1.4 var(--cas-font-sans);
+  --cas-text-body: 400 12px/1.5 var(--cas-font-sans);
+  --cas-text-helper: 400 11px/1.5 var(--cas-font-sans);
+  --cas-text-id: 500 11px/1.4 var(--cas-font-mono);
+
+  /* Spacing */
+  --cas-space-1: 4px;
+  --cas-space-2: 8px;
+  --cas-space-3: 12px;
+  --cas-space-4: 16px;
+  --cas-space-6: 24px;
+  --cas-space-8: 32px;
+  --cas-content-padding: 24px;
+  --cas-section-gap: 16px;
+
+  /* Shape */
+  --cas-radius-xs: 6px;
+  --cas-radius-sm: 10px;
+  --cas-radius-md: 16px;
+  --cas-radius-lg: 20px;
+  --cas-radius-xl: 22px;
+  --cas-shape-window: 4.2;
+  --cas-shape-card: 4;
+  --cas-shape-control: 3.6;
+  --cas-shape-swatch: 3;
+
+  /* Layout */
+  --cas-rail-width: 60px;
+  --cas-nav-rail-width: 214px;
+  --cas-header-height: 64px;
+  --cas-row-height: 60px;
+  --cas-table-row-height: 48px;
+  --cas-button-height: 32px;
+  --cas-input-height: 38px;
+  --cas-tooltip-max-width: 320px;
+
+  /* Motion */
+  --cas-motion-fast: 120ms;
+  --cas-motion-normal: 180ms;
+  --cas-motion-modal: 220ms;
+  --cas-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Optional variants: apply one class at the app root. */
+.cas-theme-b {
+  --cas-canvas: #0c1116;
+  --cas-rail: #10171d;
+  --cas-header: #0e151b;
+  --cas-surface: #131c23;
+  --cas-surface-2: #19242d;
+  --cas-surface-3: #22303a;
+  --cas-border: #293843;
+  --cas-text: #eff6f7;
+  --cas-muted: #93a7b2;
+  --cas-faint: #657b87;
+  --cas-accent: #63d9c2;
+  --cas-accent-ink: #07211c;
+  --cas-accent-soft: rgba(99, 217, 194, 0.11);
+  --cas-focus: #63d9c2;
+}
+
+.cas-theme-c {
+  --cas-canvas: #0d0e10;
+  --cas-rail: #141516;
+  --cas-header: #111213;
+  --cas-surface: #171819;
+  --cas-surface-2: #1e2021;
+  --cas-surface-3: #27292a;
+  --cas-border: #333536;
+  --cas-text: #f5f3ef;
+  --cas-muted: #a5a29b;
+  --cas-faint: #716e68;
+  --cas-accent: #f0b35a;
+  --cas-accent-ink: #251704;
+  --cas-accent-soft: rgba(240, 179, 90, 0.11);
+  --cas-focus: #f0b35a;
+}
+
+/* Base surfaces */
+.cas-app {
+  background: var(--cas-canvas);
+  color: var(--cas-text);
+  font: var(--cas-text-body);
+}
+
+.cas-rail {
+  background: var(--cas-rail);
+  border-right: 1px solid var(--cas-border);
+}
+
+.cas-header {
+  height: var(--cas-header-height);
+  background: var(--cas-header);
+  border-bottom: 1px solid var(--cas-border);
+}
+
+.cas-card,
+.cas-panel {
+  background: var(--cas-surface);
+  border: 1px solid var(--cas-border);
+  border-radius: var(--cas-radius-md);
+  corner-shape: squircle;
+}
+
+.cas-window {
+  background: var(--cas-surface);
+  border: 1px solid var(--cas-border);
+  border-radius: var(--cas-radius-xl);
+  corner-shape: squircle;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+}
+
+/* Controls */
+.cas-btn {
+  min-height: var(--cas-button-height);
+  padding: 0 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--cas-surface-2);
+  color: var(--cas-text);
+  border: 1px solid var(--cas-border);
+  border-radius: var(--cas-radius-sm);
+  corner-shape: squircle;
+  font: var(--cas-text-setting);
+  cursor: pointer;
+  transition: background var(--cas-motion-fast) var(--cas-ease),
+    border-color var(--cas-motion-fast) var(--cas-ease),
+    color var(--cas-motion-fast) var(--cas-ease);
+}
+
+.cas-btn:hover {
+  background: var(--cas-surface-3);
+}
+
+.cas-btn:active {
+  background: var(--cas-accent-soft);
+}
+
+.cas-btn:focus-visible {
+  outline: 2px solid var(--cas-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--cas-accent-soft);
+}
+
+.cas-btn--primary {
+  background: var(--cas-accent);
+  border-color: var(--cas-accent);
+  color: var(--cas-accent-ink);
+}
+
+.cas-btn--primary:hover {
+  filter: brightness(1.06);
+}
+
+.cas-btn--ghost {
+  background: transparent;
+}
+
+.cas-btn--danger {
+  color: var(--cas-danger);
+  border-color: color-mix(in srgb, var(--cas-danger) 45%, transparent);
+}
+
+.cas-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cas-input,
+.cas-select {
+  min-height: var(--cas-input-height);
+  background: var(--cas-canvas);
+  color: var(--cas-text);
+  border: 1px solid var(--cas-border);
+  border-radius: var(--cas-radius-sm);
+  corner-shape: squircle;
+  font: var(--cas-text-body);
+}
+
+.cas-input:focus,
+.cas-select:focus {
+  outline: none;
+  border-color: var(--cas-focus);
+  box-shadow: 0 0 0 3px var(--cas-accent-soft);
+}
+
+.cas-switch {
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--cas-border);
+  border-radius: 999px;
+  background: var(--cas-surface-3);
+  position: relative;
+  cursor: pointer;
+}
+
+.cas-switch::after {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  left: 2px;
+  top: 2px;
+  border-radius: 50%;
+  background: var(--cas-muted);
+  transition: transform var(--cas-motion-fast) var(--cas-ease),
+    background var(--cas-motion-fast) var(--cas-ease);
+}
+
+.cas-switch[aria-checked="true"] {
+  background: var(--cas-accent);
+  border-color: var(--cas-accent);
+}
+
+.cas-switch[aria-checked="true"]::after {
+  transform: translateX(18px);
+  background: var(--cas-accent-ink);
+}
+
+.cas-keycap {
+  min-width: 34px;
+  height: 26px;
+  padding: 0 8px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--cas-surface-3);
+  color: var(--cas-text);
+  border: 1px solid var(--cas-border);
+  border-bottom-color: #3b444d;
+  border-radius: 7px;
+  corner-shape: squircle;
+  font: 500 10px/1 var(--cas-font-mono);
+}
+
+/* Rows and tables */
+.cas-setting-row {
+  min-height: var(--cas-row-height);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--cas-border);
+}
+
+.cas-setting-row:last-child {
+  border-bottom: 0;
+}
+
+.cas-table {
+  border: 1px solid var(--cas-border);
+  border-radius: 12px;
+  corner-shape: squircle;
+  overflow: hidden;
+}
+
+.cas-table-row {
+  min-height: var(--cas-table-row-height);
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--cas-border);
+}
+
+.cas-table-row:last-child {
+  border-bottom: 0;
+}
+
+.cas-table-row:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.cas-table-row.is-selected {
+  background: var(--cas-accent-soft);
+  box-shadow: inset 3px 0 0 var(--cas-accent);
+}
+
+.cas-id {
+  font: var(--cas-text-id);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Tooltip */
+.cas-tooltip {
+  max-width: var(--cas-tooltip-max-width);
+  padding: 13px 14px;
+  background: #20272d;
+  color: #d7dee4;
+  border: 1px solid #3a454f;
+  border-radius: 13px;
+  corner-shape: squircle;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+/* Utilities */
+.cas-squircle-xs { border-radius: var(--cas-radius-xs); corner-shape: squircle; }
+.cas-squircle-sm { border-radius: var(--cas-radius-sm); corner-shape: squircle; }
+.cas-squircle-md { border-radius: var(--cas-radius-md); corner-shape: squircle; }
+.cas-squircle-lg { border-radius: var(--cas-radius-lg); corner-shape: squircle; }
+.cas-squircle-xl { border-radius: var(--cas-radius-xl); corner-shape: squircle; }
+
+.cas-muted { color: var(--cas-muted); }
+.cas-faint { color: var(--cas-faint); }
+.cas-accent { color: var(--cas-accent); }
+.cas-danger { color: var(--cas-danger); }
+
+/*
+ * Fallback rule:
+ * If corner-shape is unsupported, replace the affected container with an
+ * outer wrapper for shadow/focus and an inner superellipse SVG mask/path.
+ * Do not claim continuous curvature while using only a larger border-radius.
+ */

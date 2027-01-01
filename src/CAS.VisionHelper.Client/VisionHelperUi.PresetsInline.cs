@@ -14,7 +14,6 @@ namespace CAS.VisionHelper.Client
         private static bool _corpseExpanded = true;
         private static bool _itemPresetExpanded = true;
         private static bool _placeRefreshExpanded = true;
-        private static bool _placePresetExpanded = true;
 
         private static readonly string[] DistanceOptions =
         {

@@ -310,52 +310,46 @@ namespace CAS.VisionHelper.Client
                 panelW,
                 panelH);
 
-            GUI.color = C(new Color(0f, 0f, 0f, 0.45f));
-            GUI.DrawTexture(_window, UiTextures.White);
-            GUI.color = C(Color.white);
+            DsSq(_window, 22f, new Color(0f, 0f, 0f, 0.55f), NWindow);
 
-            GUI.DrawTexture(panel, UiTextures.RoundedColor((int)panelW, (int)panelH, UInt(10f),
-                new Color(0.102f, 0.110f, 0.125f, 1f)));
+            DsSq(panel.x + U(2f), panel.y + U(8f), panelW, panelH, 20f, new Color(0f, 0f, 0f, 0.45f), NWindow);
+            DsCard(panel, 20f, PanelBg, AppLine, NWindow);
 
-            GUI.DrawTexture(new Rect(panel.x + U(16f), panel.y + U(14f), U(22f), U(22f)),
-                UiTextures.FromResource("palette.png"));
-            GUI.Label(new Rect(panel.x + U(46f), panel.y + U(8f), U(200f), U(34f)), "颜色配置",
-                Style(UInt(16f), TextPrimary, FontStyle.Bold));
+            // 标题
+            DsIconBadge(new Rect(panel.x + U(16f), panel.y + U(13f), U(32f), U(32f)), "palette.png", AccentSoft,
+                Accent, 10f, NControl, 0.52f);
+            DsLabel(panel.x + U(58f), panel.y + U(10f), U(200f), U(36f), "颜色配置", 16f, TextPrimary, true);
 
-            var undoRect = new Rect(panel.xMax - U(82f), panel.y + U(12f), U(26f), U(26f));
-            var closeRect = new Rect(panel.xMax - U(46f), panel.y + U(12f), U(26f), U(26f));
-
-            GUI.DrawTexture(undoRect, UiTextures.IconUndo());
-            GUI.DrawTexture(closeRect, UiTextures.IconClose());
-
-            if (GUI.Button(undoRect, GUIContent.none, GUIStyle.none))
-            {
-                UndoColor();
-            }
-
-            if (GUI.Button(closeRect, GUIContent.none, GUIStyle.none))
+            var closeRect = new Rect(panel.xMax - U(16f) - U(28f), panel.y + U(14f), U(28f), U(28f));
+            var undoRect = new Rect(closeRect.x - U(8f) - U(28f), panel.y + U(14f), U(28f), U(28f));
+            if (DsIconButton(closeRect, "close.png", 8f, false, false, 0.50f, "关闭颜色配置"))
             {
                 CloseColorModal();
                 return;
             }
 
-            GUI.Label(new Rect(panel.x + U(18f), panel.y + U(58f), U(90f), U(24f)), "目标标记",
-                Style(UInt(12f), TextSecondary));
-            GUI.Label(new Rect(panel.x + U(112f), panel.y + U(58f), U(240f), U(24f)),
-                _colorDisplayName, Style(UInt(14f), TextPrimary));
+            if (DsIconButton(undoRect, "undo.png", 8f, false, false, 0.50f, "撤销上一步改色"))
+            {
+                UndoColor();
+            }
 
-            GUI.Label(new Rect(panel.x + U(18f), panel.y + U(90f), U(90f), U(24f)), "目标颜色",
-                Style(UInt(12f), TextSecondary));
+            DsLabel(panel.x + U(18f), panel.y + U(58f), U(76f), U(22f), "目标标记", 11f, TextSecondary);
+            DsLabel(panel.x + U(96f), panel.y + U(58f), panelW - U(114f), U(22f), _colorDisplayName, 12.5f,
+                TextPrimary, true, TextAnchor.MiddleLeft, false, true);
 
-            var inputRect = new Rect(panel.x + U(112f), panel.y + U(88f), U(120f), U(28f));
-            GUI.color = C(Color.white);
-            GUI.DrawTexture(inputRect, UiTextures.RoundedColor((int)inputRect.width, (int)inputRect.height, UInt(5f),
-                _colorInvalid ? new Color(1f, 0.35f, 0.35f, 0.12f) : ControBg));
+            DsLabel(panel.x + U(18f), panel.y + U(92f), U(76f), U(22f), "目标颜色", 11f, TextSecondary);
+            var inputRect = new Rect(panel.x + U(96f), panel.y + U(88f), U(120f), U(30f));
+            bool focused = GUI.GetNameOfFocusedControl() == "cas_color_hex";
+            DsSq(inputRect, 9f, _colorInvalid ? Danger : (focused ? Accent : Divider), NControl);
+            float ii = U(1f);
+            DsSq(inputRect.x + ii, inputRect.y + ii, inputRect.width - ii * 2f, inputRect.height - ii * 2f, 8f,
+                WindowBg, NControl);
 
-            GUIStyle inputStyle = Style(UInt(12f), _colorInvalid ? new Color(1f, 0.45f, 0.45f) : TextPrimary);
+            GUIStyle inputStyle = DsStyle(12f, _colorInvalid ? Danger : TextPrimary, false, TextAnchor.MiddleLeft,
+                true);
             GUI.SetNextControlName("cas_color_hex");
             string typed = GUI.TextField(
-                new Rect(inputRect.x + U(8f), inputRect.y + U(2f), inputRect.width - U(16f), inputRect.height - U(4f)),
+                new Rect(inputRect.x + U(10f), inputRect.y + U(2f), inputRect.width - U(20f), inputRect.height - U(4f)),
                 _colorBuffer ?? string.Empty, inputStyle);
 
             if (!string.Equals(typed, _colorBuffer, StringComparison.Ordinal))
@@ -364,17 +358,37 @@ namespace CAS.VisionHelper.Client
                 ApplyColorBuffer();
             }
 
-            DrawColorPreview(new Rect(inputRect.xMax + U(8f), inputRect.y, U(28f), U(28f)), _colorBuffer);
+            Color previewColor;
+            bool validPreview = EnemyPageConfig.TryParseHex(_colorBuffer, out previewColor);
+            var previewRect = new Rect(inputRect.xMax + U(8f), inputRect.y, U(30f), U(30f));
+            DsSq(previewRect, 8f, validPreview ? previewColor : Surface3, NSwatch,
+                15, validPreview ? 1f : 0.7f);
+            if (!validPreview)
+            {
+                DsSq(previewRect, 8f, Danger, NSwatch, 15, 0.9f);
+                DsSq(previewRect.x + U(5f), previewRect.y + U(13f), previewRect.width - U(10f), U(3f), 1.5f,
+                    PanelBg, 2f);
+            }
 
+            // 大预览
+            var bigRect = new Rect(panel.x + U(18f), panel.y + U(130f), panelW - U(36f), U(84f));
+            DsSq(bigRect, 14f, Divider, NCard);
+            float bi = U(1f);
+            DsSq(bigRect.x + bi, bigRect.y + bi, bigRect.width - bi * 2f, bigRect.height - bi * 2f, 13f,
+                validPreview ? previewColor : Surface2, NCard);
+            DsLabel(bigRect.x + U(12f), bigRect.y + U(8f), bigRect.width - U(24f), U(16f),
+                validPreview ? "#" + _colorBuffer : "HEX 格式无效", 10f,
+                validPreview ? new Color(0f, 0f, 0f, 0.65f) : Danger, true);
+
+            // 色板（10 列 × 4 行）
             float gridX = panel.x + U(18f);
-            float gridY = panel.y + U(134f);
-            float cell = U(48f);
-            float gap = U(8f);
-
+            float gridY = panel.y + U(226f);
+            float cell = U(30f);
+            float gap = U(6f);
             for (int i = 0; i < Swatches.Length; i++)
             {
-                int col = i % 6;
-                int rowIndex = i / 6;
+                int col = i % 10;
+                int rowIndex = i / 10;
                 var cellRect = new Rect(gridX + (cell + gap) * col, gridY + (cell + gap) * rowIndex, cell, cell);
 
                 Color swatchColor;
@@ -383,14 +397,25 @@ namespace CAS.VisionHelper.Client
                     swatchColor = Color.white;
                 }
 
-                GUI.color = C(Color.white);
-                GUI.DrawTexture(cellRect, UiTextures.RoundedColor((int)cell, (int)cell, UInt(5f), swatchColor));
+                bool selected = string.Equals(_colorBuffer, Swatches[i], StringComparison.OrdinalIgnoreCase);
+                DsSq(cellRect, 8f, swatchColor, NSwatch);
+                if (selected)
+                {
+                    DsSq(cellRect.x - U(2f), cellRect.y - U(2f), cellRect.width + U(4f), cellRect.height + U(4f),
+                        10f, Accent, NSwatch);
+                    DsSq(cellRect.x, cellRect.y, cellRect.width, cellRect.height, 8f, swatchColor, NSwatch);
+                }
 
                 if (GUI.Button(cellRect, GUIContent.none, GUIStyle.none))
                 {
                     ApplySwatch(Swatches[i]);
                 }
             }
+
+            DsLabel(panel.x + U(18f), panel.y + U(388f), panelW - U(36f), U(18f),
+                "点击色块或输入 HEX 立即生效；点击面板外关闭。", 9.5f, TextSecondary);
+            DsLabel(panel.x + U(18f), panel.y + U(406f), panelW - U(36f), U(16f), "非法 HEX 会以红色提示且不写入配置。",
+                9f, TextFaint);
 
             Event e = Event.current;
             if (e != null && e.type == EventType.MouseDown && !panel.Contains(e.mousePosition))

@@ -31,20 +31,31 @@ namespace CAS.VisionHelper.Client
 
         // ------------------------------------------------------------------ 配色
 
-        internal static readonly Color Accent = new Color(0.463f, 0.725f, 0f);      // #76B900
+        // 设计令牌：A · 精密控制台（见 docs/ui-redesign/rewrite-kit/04_DESIGN_TOKENS.json）
+        internal static readonly Color Accent = new Color(0.718f, 0.890f, 0.416f);       // #B7E36A
+        internal static readonly Color AccentInk = new Color(0.090f, 0.129f, 0.039f);    // #17210A
+        internal static readonly Color AccentSoft = new Color(0.718f, 0.890f, 0.416f, 0.11f);
 
-        private static readonly Color WindowBg = new Color(0.071f, 0.078f, 0.090f); // #121417
-        private static readonly Color SidebarBg = new Color(0.090f, 0.098f, 0.110f); // #17191C
-        private static readonly Color PanelBg = new Color(0.102f, 0.110f, 0.125f);  // #1A1C20
-        private static readonly Color Divider = new Color(0.165f, 0.176f, 0.192f);  // #2A2D31
-        private static readonly Color TextPrimary = new Color(0.949f, 0.953f, 0.960f);
-        private static readonly Color TextSecondary = new Color(0.604f, 0.627f, 0.651f);
-        private static readonly Color HoverBg = new Color(1f, 1f, 1f, 0.10f);
-        private static readonly Color LinkColor = new Color(0.55f, 0.78f, 0.25f);
+        private static readonly Color WindowBg = new Color(0.043f, 0.055f, 0.067f);      // #0B0E11 canvas
+        private static readonly Color SidebarBg = new Color(0.067f, 0.086f, 0.102f);     // #11161A rail
+        private static readonly Color PanelBg = new Color(0.075f, 0.094f, 0.114f);       // #13181D surface
+        private static readonly Color Surface2 = new Color(0.098f, 0.122f, 0.145f);      // #191F25
+        private static readonly Color Surface3 = new Color(0.133f, 0.165f, 0.192f);      // #222A31
+        private static readonly Color HeaderBg = new Color(0.059f, 0.075f, 0.090f);      // #0F1317
+        private static readonly Color AppLine = new Color(0.165f, 0.196f, 0.227f);       // #2A323A
+        private static readonly Color Divider = new Color(0.161f, 0.192f, 0.224f);       // #293139 border
+        private static readonly Color TextPrimary = new Color(0.949f, 0.961f, 0.969f);   // #F2F5F7
+        private static readonly Color TextSecondary = new Color(0.596f, 0.639f, 0.678f); // #98A3AD muted
+        private static readonly Color TextFaint = new Color(0.408f, 0.451f, 0.494f);     // #68737E faint
+        private static readonly Color Success = new Color(0.435f, 0.812f, 0.592f);       // #6FCF97
+        private static readonly Color Warning = new Color(0.941f, 0.702f, 0.353f);       // #F0B35A
+        private static readonly Color Danger = new Color(0.937f, 0.420f, 0.420f);        // #EF6B6B
+        private static readonly Color HoverBg = new Color(1f, 1f, 1f, 0.06f);
+        private static readonly Color LinkColor = new Color(0.718f, 0.890f, 0.416f);     // #B7E36A
         private static readonly Color BadgeBg = new Color(1f, 1f, 1f, 0.07f);
-        private static readonly Color ControBg = new Color(1f, 1f, 1f, 0.06f);
-        private static readonly Color TrackOff = new Color(0.255f, 0.275f, 0.298f);
-        private static readonly Color KnobOff = new Color(0.72f, 0.74f, 0.76f);
+        private static readonly Color ControBg = new Color(0.098f, 0.122f, 0.145f);      // #191F25 surface2
+        private static readonly Color TrackOff = new Color(0.133f, 0.165f, 0.192f);      // #222A31
+        private static readonly Color KnobOff = new Color(0.596f, 0.639f, 0.678f);       // #98A3AD
         private static readonly Color WallColor = new Color(0.26f, 0.28f, 0.31f);
         private static readonly Color GroundColor = new Color(0.20f, 0.22f, 0.24f);
 
@@ -103,7 +114,6 @@ namespace CAS.VisionHelper.Client
 
         // 页面内容滚动：组原点 X 固定为 0（X 不平移），只用 Y 基准做偏移
         private static float _enemyScroll;
-        private static float _itemScroll;
         private static Rect _scrollViewport;
         private static bool _scrollActive;
         private static bool _scrollDragging;
@@ -236,6 +246,8 @@ namespace CAS.VisionHelper.Client
                 ColorUndoStack.Clear();
                 ColorModalOpen = false;
                 AddItemModalOpen = false;
+                QueryWindowOpen = false;
+                QuerySettingsOpen = false;
 
                 MarkerBehaviour.EnsureMarkerVisible();
 
@@ -302,6 +314,11 @@ namespace CAS.VisionHelper.Client
             _dragging = false;
             _hoverCandidate = -1;
             _capturingKeyId = null;
+            if (QueryWindowOpen)
+            {
+                CloseQueryWindow();
+            }
+
             CancelPositionEdit();
 
             Cursor.visible = _savedCursorVisible;
@@ -409,7 +426,7 @@ namespace CAS.VisionHelper.Client
                 }
 
                 _hoverAny = false;
-                _inputBlocked = _dropdownId != null || ColorModalOpen || AddItemModalOpen;
+                _inputBlocked = _dropdownId != null || ColorModalOpen || AddItemModalOpen || QueryWindowOpen;
 
                 if (!_closing)
                 {
@@ -458,7 +475,15 @@ namespace CAS.VisionHelper.Client
                 else if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape
                     && Time.unscaledTime - _captureEndedAt > 0.25f)
                 {
-                    BeginClose();
+                    if (QueryWindowOpen)
+                    {
+                        HandleQueryEscape();
+                        Event.current.Use();
+                    }
+                    else
+                    {
+                        BeginClose();
+                    }
                 }
 
                 if (!_closing)
@@ -469,9 +494,12 @@ namespace CAS.VisionHelper.Client
                 DrawWindowBackground();
                 DrawSidebar();
                 DrawContent();
+                _drawingOverlay = ColorModalOpen || AddItemModalOpen || QueryWindowOpen;
                 DrawColorModal();
                 DrawAddItemModal();
+                DrawQueryOverlay();
                 DrawTooltip();
+                _drawingOverlay = false;
 
                 if (!_hoverAny)
                 {
@@ -488,6 +516,7 @@ namespace CAS.VisionHelper.Client
             }
             finally
             {
+                _drawingOverlay = false;
                 GUI.color = oldColor;
                 GUI.depth = oldDepth;
             }
@@ -657,8 +686,10 @@ namespace CAS.VisionHelper.Client
 
             if (_windowTexture == null || _textureWidth != width || _textureHeight != height)
             {
-                _windowTexture = UiTextures.RoundedColor(width, height, 0, WindowBg);
-                _sidebarTexture = UiTextures.RoundedColor(Mathf.RoundToInt(RailW), height, 0, SidebarBg);
+                // 窗口四角连续曲率（n=4.2, r=22）；侧栏只保留左侧两角圆角
+                _windowTexture = UiTextures.SquircleColor(width, height, UInt(22f), WindowBg, NWindow, 15);
+                _sidebarTexture = UiTextures.SquircleColor(Mathf.RoundToInt(DsRailW), height, UInt(22f),
+                    SidebarBg, NWindow, 1 | 8);
                 _textureWidth = width;
                 _textureHeight = height;
             }
@@ -667,7 +698,39 @@ namespace CAS.VisionHelper.Client
 
             GUI.color = C(Color.white);
             GUI.DrawTexture(_window, _windowTexture);
-            GUI.DrawTexture(new Rect(_window.x, _window.y, RailW, H), _sidebarTexture);
+            GUI.DrawTexture(new Rect(_window.x, _window.y, DsRailW, H), _sidebarTexture);
+            GUI.color = C(Color.white);
+        }
+
+        private static bool DsRailButton(Rect rect, string iconFile, string label, int tooltipIndex, bool active)
+        {
+            bool blocked = _closing || (_inputBlocked && !_drawingOverlay);
+            bool hover = !blocked && Event.current != null && rect.Contains(Event.current.mousePosition);
+
+            if (hover)
+            {
+                _hoverAny = true;
+                DsSq(rect, 12f, HoverBg, NControl);
+                if (_hoverCandidate != tooltipIndex)
+                {
+                    _hoverCandidate = tooltipIndex;
+                    _hoverStart = Time.unscaledTime;
+                    _tooltip = label;
+                    _tooltipPos = new Vector2(rect.xMax + U(8f), rect.center.y);
+                }
+            }
+
+            if (active)
+            {
+                DsSq(rect, 12f, AccentSoft, NControl);
+                DsSq(new Rect(_window.x + U(3f), rect.y + U(10f), U(3f), rect.height - U(20f)), 1.5f, Accent, 2f);
+            }
+
+            float icon = U(18f);
+            DsIcon(rect.center.x - icon * 0.5f, rect.center.y - icon * 0.5f, icon, iconFile,
+                active ? Accent : (hover ? TextPrimary : TextSecondary));
+
+            return !blocked && GUI.Button(rect, GUIContent.none, GUIStyle.none);
         }
 
         private static void DrawSidebar()
@@ -675,36 +738,44 @@ namespace CAS.VisionHelper.Client
             float x = _window.x;
             float y = _window.y;
 
-            var logo = new Rect(x, y, RailW, RailW);
-            GUI.color = C(Accent);
-            GUI.DrawTexture(logo, UiTextures.White);
-            GUI.color = C(Color.white);
+            // Logo：34×34 连续曲率方块
+            var logo = new Rect(x + U(13f), y + U(14f), U(34f), U(34f));
+            DsSq(logo, 11f, Accent, NControl);
+            float glyph = U(20f);
+            DsIcon(logo.center.x - glyph * 0.5f, logo.center.y - glyph * 0.5f, glyph, "logo.png", AccentInk);
 
-            float glyph = U(28f);
-            GUI.DrawTexture(
-                new Rect(logo.center.x - glyph * 0.5f, logo.center.y - glyph * 0.5f, glyph, glyph),
-                UiTextures.IconLogo());
+            float btnX = x + U(11f);
+            float btnSize = U(38f);
+            float topY = y + U(60f);
+            float gap = U(8f);
 
-            var markerRect = new Rect(x + U(8f), y + RailW + U(8f), U(40f), U(40f));
-            var assistRect = new Rect(x + U(8f), y + RailW + U(56f), U(40f), U(40f));
+            bool detailsActive = _page == PageDetails;
+            bool assistActive = _page == PageAssist || _page == PageHealth;
+            bool markerActive = !detailsActive && !assistActive;
 
-            float bottom = y + H - U(18f);
-            var infoRect = new Rect(x + U(8f), bottom - U(40f), U(40f), U(40f));
-            var closeRect = new Rect(x + U(8f), bottom - U(88f), U(40f), U(40f));
-            var backRect = new Rect(x + U(8f), bottom - U(136f), U(40f), U(40f));
-            var undoRect = new Rect(x + U(8f), bottom - U(184f), U(40f), U(40f));
+            if (DsRailButton(new Rect(btnX, topY, btnSize, btnSize), "info.png", "详细信息", 4, detailsActive))
+            {
+                Navigate(PageDetails);
+            }
 
-            if (RailButton(markerRect, UiTextures.IconMarker(), 0, _closing))
+            if (DsRailButton(new Rect(btnX, topY + btnSize + gap, btnSize, btnSize), "marker.png",
+                    "画面标记", 0, markerActive))
             {
                 Navigate(PageMarker);
             }
 
-            if (RailButton(assistRect, UiTextures.IconAssist(), 5, _closing))
+            if (DsRailButton(new Rect(btnX, topY + (btnSize + gap) * 2f, btnSize, btnSize), "hud.png",
+                    "辅助HUD", 5, assistActive))
             {
                 Navigate(PageAssist);
             }
 
-            if (RailButton(undoRect, UiTextures.IconUndo(), 1, _closing))
+            float bottom = y + H - U(14f);
+            var closeRect = new Rect(btnX, bottom - btnSize, btnSize, btnSize);
+            var backRect = new Rect(btnX, bottom - btnSize * 2f - gap, btnSize, btnSize);
+            var undoRect = new Rect(btnX, bottom - btnSize * 3f - gap * 2f, btnSize, btnSize);
+
+            if (DsRailButton(undoRect, "undo.png", "撤销操作", 1, false))
             {
                 if (_page == PageEnemyPreset)
                 {
@@ -720,29 +791,15 @@ namespace CAS.VisionHelper.Client
                 }
             }
 
-            if (RailButton(backRect, UiTextures.IconBack(), 2, _closing))
+            if (DsRailButton(backRect, "back.png", "回到上一页", 2, false))
             {
                 Back();
             }
 
-            if (RailButton(closeRect, UiTextures.IconClose(), 3, _closing))
+            if (DsRailButton(closeRect, "close.png", "关闭页面", 3, false))
             {
                 BeginClose();
             }
-
-            if (RailButton(infoRect, UiTextures.IconInfo(), 4, _closing))
-            {
-                Navigate(PageDetails);
-            }
-
-            Rect selectedRect = _page == PageDetails
-                ? infoRect
-                : (_page == PageAssist || _page == PageHealth) ? assistRect : markerRect;
-            GUI.color = C(Accent);
-            GUI.DrawTexture(
-                new Rect(x + RailW - U(4f), selectedRect.y + U(6f), U(3f), U(28f)),
-                UiTextures.White);
-            GUI.color = C(Color.white);
         }
 
         private static bool RailButton(Rect rect, Texture2D icon, int index, bool disabled)
@@ -821,58 +878,229 @@ namespace CAS.VisionHelper.Client
 
         private static void DrawDetailsPage()
         {
-            float x = _window.x + ContentX;
-            float y = _window.y;
+            bool enabled = Settings.Enabled != null && Settings.Enabled.Value;
+            DrawTopBar("CAS", "详细信息", enabled ? "模组运行中" : "已停用", enabled);
 
-            GUIStyle casStyle = Style(UInt(46f), TextPrimary, FontStyle.Bold);
-            GUI.Label(new Rect(x - U(2f), y + U(32f), U(240f), U(64f)), "CAS", casStyle);
+            float x = DsContentX;
+            float y = DrawPageTitle("详细信息", "版本信息、通用设置与模组状态", "info.png", true);
 
-            float casWidth = casStyle.CalcSize(new GUIContent("CAS")).x;
-            float textX = x + casWidth + U(12f);
+            // 版本摘要条：三栏
+            float metaH = U(62f);
+            var metaRect = new Rect(x, y, DsContentW, metaH);
+            DsCard(metaRect, 16f, PanelBg, Divider, NCard);
 
-            GUI.Label(new Rect(textX, y + U(44f), U(300f), U(26f)), "视觉辅助",
-                Style(UInt(19f), TextPrimary, FontStyle.Bold));
-            GUI.Label(new Rect(textX + U(1f), y + U(70f), U(300f), U(16f)), "VISION HELPER",
-                Style(UInt(9f), TextSecondary));
+            string[] metaLabels = { "目标版本", "模组版本", "打包时间" };
+            string[] metaValues =
+            {
+                BuildInfo.SptLabel + " / " + BuildInfo.ClientVersion,
+                "v" + VisionHelperPlugin.BuildVersion,
+                BuildInfo.BuildTime
+            };
+            float[] ratios = { 1.6f, 0.7f, 1.0f };
+            float totalRatio = ratios[0] + ratios[1] + ratios[2];
+            float innerW = metaRect.width - U(2f);
+            float cx = metaRect.x + U(1f);
+            for (int i = 0; i < 3; i++)
+            {
+                float cw = innerW * ratios[i] / totalRatio;
+                if (i > 0)
+                {
+                    DsFill(new Rect(cx, metaRect.y + U(12f), Mathf.Max(1f, U(1f)),
+                        metaRect.height - U(24f)), Divider);
+                }
 
-            float infoY = y + U(140f);
-            InfoRow(x, infoY, "目标版本", BuildInfo.SptLabel + "/" + BuildInfo.ClientVersion);
-            InfoRow(x, infoY + U(26f), "模组版本", VisionHelperPlugin.BuildVersion);
-            InfoRow(x, infoY + U(52f), "模组打包时间", BuildInfo.BuildTime);
+                DsLabel(cx + U(15f), metaRect.y + U(11f), cw - U(26f), U(16f), metaLabels[i], 10f,
+                    TextSecondary);
+                DsLabel(cx + U(15f), metaRect.y + U(31f), cw - U(26f), U(20f), metaValues[i], 11.5f,
+                    TextPrimary, true, TextAnchor.MiddleLeft, i < 2, true);
+                if (i == 0)
+                {
+                    var valueRect = new Rect(cx + U(8f), metaRect.y + U(26f), cw - U(12f), U(28f));
+                    if (valueRect.Contains(Event.current.mousePosition))
+                    {
+                        string full = "目标版本：" + metaValues[0];
+                        float tw = DsMeasure(full, 10f).x + U(24f);
+                        var tip = new Rect(Mathf.Clamp(cx + U(15f), x + U(8f), x + DsContentW - tw - U(8f)),
+                            metaRect.y + U(30f), tw, U(28f));
+                        DsSq(tip, 8f, Accent, NControl, 15, 0.85f);
+                        float ti = U(1f);
+                        DsSq(tip.x + ti, tip.y + ti, tip.width - ti * 2f, tip.height - ti * 2f, 7f,
+                            new Color(0.125f, 0.153f, 0.176f, 1f), NControl);
+                        DsLabel(tip, full, 10f, TextPrimary, false, TextAnchor.MiddleCenter);
+                    }
+                }
 
-            DividerLine(x, infoY + U(92f));
+                cx += cw;
+            }
 
-            float toggleY = infoY + U(116f);
-            DrawToggleRow(x, toggleY, "enabled", "io.png", "启用模组", "开启模组功能",
-                Settings.Enabled.Value, v => Settings.Enabled.Value = v, _closing, "master");
+            float gap = U(16f);
+            float sideW = U(252f);
+            float mainW = DsContentW - sideW - gap;
+            float gridY = y + metaH + U(16f);
+            float footerY = _window.y + H - U(32f);
+            float gridBottom = footerY - U(14f);
+            float gridH = Mathf.Max(U(240f), gridBottom - gridY);
 
-            // 该开关暂时固定为开启并置灰（后续有可用的实验功能再放开）
-            DrawToggleRow(x, toggleY + U(86f), "experimental", "beta.png", "启用测试/未完成功能",
-                "在模组中未完全准备就绪的功能，可能导致游戏崩溃",
-                true, v => Settings.EnableExperimental.Value = v, true);
+            // 主设置卡：通用（3 项，顺序固定）
+            var mainRect = new Rect(x, gridY, mainW, gridH);
+            DsCard(mainRect, 16f, PanelBg, Divider, NCard);
+            float headH = U(44f);
+            DsCardHead(new Rect(mainRect.x, mainRect.y, mainRect.width, headH), "通用", "3 项");
 
-            DrawHotkeyRow(x, toggleY + U(172f), "gear.png", "配置页启用热键",
-                "用于打开/关闭配置页的按键（默认 F9）", "ui",
-                Settings.UiHotkey == null ? "未定义" : EnemyPageConfig.KeyLabel(Settings.UiHotkey.Value.ToString()));
+            float rowH = (gridH - headH) / 3f;
+            string[] icons = { "io.png", "gear.png", "search.png" };
+            string[] titles = { "启用模组", "配置页启用热键", "物品ID查询工具" };
+            string[] descs =
+            {
+                "开启全部视觉辅助功能",
+                "打开 / 关闭配置页",
+                "按名称或 ID 查询 SPT 物品数据库"
+            };
 
-            float footerY = y + H - U(72f);
-            DividerLine(x, footerY);
-            GUI.color = C(Color.white);
-            GUI.Label(new Rect(x, footerY + U(16f), U(460f), U(20f)), "本模组由 CansolAqr_ 制作",
-                Style(UInt(12f), TextSecondary));
+            for (int i = 0; i < 3; i++)
+            {
+                float ry = mainRect.y + headH + rowH * i;
+                if (i > 0)
+                {
+                    DsLine(mainRect.x + U(16f), mainRect.xMax - U(16f), ry, Divider);
+                }
 
-            const string urlPrefix = "主页 URL：";
+                var iconRect = new Rect(mainRect.x + U(16f), ry + (rowH - U(32f)) * 0.5f, U(32f), U(32f));
+                DsIconBadge(iconRect, icons[i], Surface3, TextSecondary, 10f, NControl, 0.50f);
+                DsLabel(mainRect.x + U(60f), ry + rowH * 0.5f - U(19f), mainRect.width - U(180f), U(18f),
+                    titles[i], 12f, TextPrimary, true);
+                DsLabel(mainRect.x + U(60f), ry + rowH * 0.5f + U(1f), mainRect.width - U(180f), U(16f),
+                    descs[i], 10f, TextSecondary);
+
+                float cy = ry + rowH * 0.5f;
+                if (i == 0)
+                {
+                    var swRect = new Rect(mainRect.xMax - U(16f) - U(40f), cy - U(11f), U(40f), U(22f));
+                    string label = EnemyPageConfig.KeyLabel(Settings.MasterHotkey.Value.ToString());
+                    float kw = Mathf.Max(U(34f), DsMeasure(label, 10f, true, true).x + U(14f));
+                    var keyRect = new Rect(swRect.x - U(8f) - kw, cy - U(13f), kw, U(26f));
+                    if (DsKeycapButton(keyRect, "master", label, _closing))
+                    {
+                        _capturingKeyId = "master";
+                    }
+
+                    if (DsSwitch("detailsEnabled", swRect, enabled, _closing))
+                    {
+                        bool old = Settings.Enabled.Value;
+                        RecordUndo(() => Settings.Enabled.Value = old);
+                        Settings.Enabled.Value = !old;
+                    }
+                }
+                else if (i == 1)
+                {
+                    string label = Settings.UiHotkey == null
+                        ? "未定义"
+                        : EnemyPageConfig.KeyLabel(Settings.UiHotkey.Value.ToString());
+                    float kw = Mathf.Max(U(34f), DsMeasure(label, 10f, true, true).x + U(14f));
+                    var keyRect = new Rect(mainRect.xMax - U(16f) - kw, cy - U(13f), kw, U(26f));
+                    if (DsKeycapButton(keyRect, "ui", label, _closing))
+                    {
+                        _capturingKeyId = "ui";
+                    }
+                }
+                else
+                {
+                    var queryRect = new Rect(mainRect.xMax - U(16f) - U(84f), cy - U(16f), U(84f), U(32f));
+                    if (DsButton(queryRect, "查询", true, _closing || _inputBlocked || _capturingKeyId != null,
+                            "search.png", 10f))
+                    {
+                        OpenQueryWindow();
+                    }
+                }
+            }
+
+            // 侧栏：状态卡 + 快捷入口
+            float sideX = x + mainW + gap;
+            float statusH = U(164f);
+            var statusRect = new Rect(sideX, gridY, sideW, statusH);
+            Color statusBorder = Color.Lerp(Divider, Accent, 0.30f);
+            Color statusFill = Color.Lerp(PanelBg, Accent, 0.05f);
+            DsCard(statusRect, 16f, statusFill, statusBorder, NCard);
+            float sx = statusRect.x + U(16f);
+            float sy = statusRect.y + U(14f);
+            DsLabel(sx, sy, sideW - U(32f), U(14f), "SYSTEM STATUS", 9f, TextSecondary, true);
+            DsLabel(sx, sy + U(18f), sideW - U(32f), U(28f), enabled ? "已启用" : "已停用", 20f,
+                enabled ? TextPrimary : Warning, true);
+            DsLabel(sx, sy + U(50f), sideW - U(32f), U(16f), enabled ? "所有模块正常加载" : "模组当前已停用",
+                10f, TextSecondary);
+            DsLine(sx, statusRect.xMax - U(16f), sy + U(76f), Divider);
+
+            int markerOn = 0;
+            if (Settings.EnemyMarkersEnabled != null && Settings.EnemyMarkersEnabled.Value) markerOn++;
+            if (Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value) markerOn++;
+            if (Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value) markerOn++;
+            bool hudOn = Settings.HealthStatusHudEnabled != null && Settings.HealthStatusHudEnabled.Value;
+            string uiKey = Settings.UiHotkey == null ? "未定义" : EnemyPageConfig.KeyLabel(Settings.UiHotkey.Value.ToString());
+
+            string[] lineLabels = { "画面标记", "辅助 HUD", "配置热键" };
+            string[] lineValues = { markerOn + " / 3", hudOn ? "开启" : "关闭", uiKey };
+            for (int i = 0; i < 3; i++)
+            {
+                float ly = sy + U(84f) + i * U(22f);
+                DsLabel(sx, ly, sideW * 0.55f, U(18f), lineLabels[i], 10f, TextSecondary);
+                DsLabel(statusRect.x, ly, sideW - U(16f), U(18f), lineValues[i], 10f, TextPrimary, true,
+                    TextAnchor.MiddleRight, i == 2);
+            }
+
+            float quickY = gridY + statusH + U(12f);
+            float quickH = Mathf.Min(U(110f), gridBottom - quickY);
+            if (quickH > U(60f))
+            {
+                var quickRect = new Rect(sideX, quickY, sideW, quickH);
+                DsCard(quickRect, 16f, PanelBg, Divider, NCard);
+                DsLabel(quickRect.x + U(16f), quickRect.y + U(12f), sideW - U(32f), U(16f), "快捷入口", 10f,
+                    TextSecondary, true);
+
+                var dbRow = new Rect(quickRect.x + U(6f), quickRect.y + U(34f), quickRect.width - U(12f), U(28f));
+                bool dbHover = dbRow.Contains(Event.current.mousePosition);
+                if (dbHover)
+                {
+                    DsSq(dbRow, 8f, HoverBg, NControl);
+                }
+
+                DsLabel(dbRow.x + U(10f), dbRow.y, dbRow.width - U(46f), dbRow.height, "物品数据库", 10f,
+                    dbHover ? TextPrimary : TextSecondary);
+                DsIcon(dbRow.xMax - U(28f), dbRow.center.y - U(7f), U(14f), "search.png", Accent);
+                if (!_closing && !_inputBlocked && GUI.Button(dbRow, GUIContent.none, GUIStyle.none))
+                {
+                    OpenQueryWindow();
+                }
+
+                var homeRow = new Rect(quickRect.x + U(6f), quickRect.y + U(64f), quickRect.width - U(12f), U(28f));
+                bool homeHover = homeRow.Contains(Event.current.mousePosition);
+                if (homeHover)
+                {
+                    DsSq(homeRow, 8f, HoverBg, NControl);
+                }
+
+                DsLabel(homeRow.x + U(10f), homeRow.y, homeRow.width - U(46f), homeRow.height, "作者主页", 10f,
+                    homeHover ? TextPrimary : TextSecondary);
+                DsIcon(homeRow.xMax - U(28f), homeRow.center.y - U(7f), U(14f), "back.png", Accent);
+                if (!_closing && GUI.Button(homeRow, GUIContent.none, GUIStyle.none))
+                {
+                    try
+                    {
+                        Application.OpenURL("https://sns.oddba.cn/users/CZx3n4Rejxt");
+                    }
+                    catch
+                    {
+                        // 忽略
+                    }
+                }
+            }
+
+            // 页脚
             const string url = "https://sns.oddba.cn/users/CZx3n4Rejxt";
-            GUIStyle prefixStyle = Style(UInt(12f), TextSecondary);
-            GUIStyle linkStyle = Style(UInt(12f), LinkColor);
-
-            // GUI.color 会乘到文字上；这里必须带 _fade，URL 才会随窗口一起渐隐
-            GUI.color = C(Color.white);
-            GUI.Label(new Rect(x, footerY + U(38f), U(120f), U(20f)), urlPrefix, prefixStyle);
-
-            float prefixWidth = prefixStyle.CalcSize(new GUIContent(urlPrefix)).x;
-            var urlRect = new Rect(x + prefixWidth, footerY + U(38f), U(420f), U(20f));
-            GUI.Label(urlRect, url, linkStyle);
+            DsLabel(x, footerY, U(300f), U(16f), "本模组由 CansolAqr_ 制作", 9.5f, TextFaint);
+            GUIStyle urlStyle = DsStyle(9.5f, Accent, false, TextAnchor.MiddleLeft);
+            float urlW = urlStyle.CalcSize(new GUIContent(url)).x;
+            var urlRect = new Rect(x + DsContentW - urlW, footerY, urlW, U(16f));
+            DsLabel(urlRect, url, 9.5f, Accent, false, TextAnchor.MiddleLeft);
             if (!_closing && GUI.Button(urlRect, GUIContent.none, GUIStyle.none))
             {
                 try
@@ -954,26 +1182,54 @@ namespace CAS.VisionHelper.Client
 
         private static void DrawMarkerHomePage()
         {
-            float x = _window.x + ContentX;
-            float y = _window.y;
+            bool enemyOn = Settings.EnemyMarkersEnabled != null && Settings.EnemyMarkersEnabled.Value;
+            bool placeOn = Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value;
+            bool itemOn = Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value;
+            int count = (enemyOn ? 1 : 0) + (placeOn ? 1 : 0) + (itemOn ? 1 : 0);
 
-            GUI.DrawTexture(new Rect(x, y + U(40f), U(40f), U(40f)), UiTextures.IconMarker());
-            GUI.Label(new Rect(x + U(54f), y + U(40f), U(420f), U(34f)), "画面标记",
-                Style(UInt(24f), TextPrimary, FontStyle.Bold));
-            GUI.Label(new Rect(x + U(56f), y + U(76f), U(520f), U(22f)), "对特定目标生成画面标记",
-                Style(UInt(12f), TextSecondary));
+            DrawTopBar("CAS", "画面标记", count + " / 3 已启用", count > 0);
+            float x = DsContentX;
+            float y = DrawPageTitle("画面标记", "对特定目标生成画面标记", "marker.png", true);
 
-            float cardW = W - ContentX - RightPad;
-            float cardH = U(84f);
+            string[] icons = { "person.png", "flag.png", "box.png" };
+            string[] titles = { "敌人/队友标记", "地点标记", "物品标记" };
+            string[] descs =
+            {
+                "在画面中标记敌人/队友的位置",
+                "标记任务地点、撤离点、转移点与路径点",
+                "在画面中标记指定物品的位置"
+            };
+            bool[] states = { enemyOn, placeOn, itemOn };
+            int[] pages = { PageEnemy, PagePlace, PageItem };
+
             float gap = U(14f);
-            float cardY = y + U(126f);
+            float cardH = Mathf.Min(U(86f), (H - (y - _window.y) - U(30f) - gap * 2f) / 3f);
+            for (int i = 0; i < 3; i++)
+            {
+                var rect = new Rect(x, y + i * (cardH + gap), DsContentW, cardH);
+                bool hover = !_closing && rect.Contains(Event.current.mousePosition);
+                DsCard(rect, 16f, hover ? Surface2 : PanelBg, hover ? AppLine : Divider, NCard);
+                var iconRect = new Rect(rect.x + U(16f), rect.y + (cardH - U(40f)) * 0.5f, U(40f), U(40f));
+                DsIconBadge(iconRect, icons[i], states[i] ? AccentSoft : Surface3,
+                    states[i] ? Accent : TextSecondary, 12f, NControl, 0.50f,
+                    states[i], new Color(Accent.r, Accent.g, Accent.b, 0.28f));
+                DsLabel(rect.x + U(72f), rect.y + cardH * 0.5f - U(19f), rect.width - U(220f), U(22f),
+                    titles[i], 15f, TextPrimary, true);
+                DsLabel(rect.x + U(72f), rect.y + cardH * 0.5f + U(3f), rect.width - U(170f), U(18f),
+                    descs[i], 11f, TextSecondary);
 
-            Card(cardY, cardW, cardH, "person.png", "敌人/队友标记", "在画面中标记敌人/队友的位置", PageEnemy);
+                Color dotColor = states[i] ? Success : TextFaint;
+                DsCircle(rect.xMax - U(104f), rect.center.y, U(6f), dotColor);
+                DsLabel(rect.xMax - U(94f), rect.y, U(58f), cardH, states[i] ? "已启用" : "已停用", 10f,
+                    states[i] ? TextSecondary : TextFaint);
+                DsLabel(rect.xMax - U(36f), rect.y, U(20f), cardH, "›", 18f, hover ? TextPrimary : TextFaint,
+                    true, TextAnchor.MiddleCenter);
 
-            Card(cardY + cardH + gap, cardW, cardH, "flag.png", "地点标记",
-                "标记任务地点、撤离点、转移点与路径点", PagePlace);
-
-            Card(cardY + (cardH + gap) * 2f, cardW, cardH, "box.png", "物品标记", "在画面中标记指定物品的位置", PageItem);
+                if (hover && !_inputBlocked && !_closing && GUI.Button(rect, GUIContent.none, GUIStyle.none))
+                {
+                    Navigate(pages[i]);
+                }
+            }
         }
 
         private static void Card(float y, float width, float height, string iconFile, string title, string description,
@@ -1012,7 +1268,7 @@ namespace CAS.VisionHelper.Client
 
         // ------------------------------------------------------------------ 敌人/队友标记页
 
-        private static void DrawEnemyPage()
+        private static void DrawEnemyPageLegacy()
         {
             float x = _window.x + ContentX;
             float y = _window.y;
@@ -1362,21 +1618,20 @@ namespace CAS.VisionHelper.Client
             Action<string> apply, Func<string, bool> canSelect, bool enabled)
         {
             bool open = _dropdownId == id;
+            bool hover = enabled && !_closing && Event.current != null && rect.Contains(Event.current.mousePosition);
+            float op = enabled ? 1f : 0.45f;
+            DsSq(rect, 8f, open ? Accent : (hover ? AppLine : Divider), NControl, 15, op);
+            float inset = U(1f);
+            DsSq(rect.x + inset, rect.y + inset, rect.width - inset * 2f, rect.height - inset * 2f, 7f,
+                open ? Surface3 : (hover ? Surface3 : Surface2), NControl, 15, op);
 
-            GUI.color = C(enabled ? Color.white : new Color(1f, 1f, 1f, 0.35f));
-            GUI.DrawTexture(rect, UiTextures.RoundedColor((int)rect.width, (int)rect.height, UInt(5f),
-                open ? new Color(1f, 1f, 1f, 0.12f) : ControBg));
-            GUI.color = C(Color.white);
+            DsLabel(rect.x + U(10f), rect.y, rect.width - U(30f), rect.height, value ?? string.Empty, 10.5f,
+                enabled ? TextPrimary : TextFaint, false, TextAnchor.MiddleLeft, false, true);
+            float icon = U(12f);
+            DsIcon(rect.xMax - U(20f), rect.center.y - icon * 0.5f, icon,
+                open ? "chevron-up.png" : "chevron-down.png", enabled ? TextSecondary : TextFaint, op);
 
-            GUI.Label(new Rect(rect.x + U(8f), rect.y, rect.width - U(26f), rect.height), value,
-                Style(UInt(11f), enabled ? TextPrimary : Dim(TextPrimary)));
-
-            GUI.color = C(enabled ? Color.white : new Color(1f, 1f, 1f, 0.35f));
-            GUI.DrawTexture(new Rect(rect.xMax - U(20f), rect.center.y - U(6f), U(12f), U(12f)),
-                UiTextures.FromResource(open ? "chevron-up.png" : "chevron-down.png"));
-            GUI.color = C(Color.white);
-
-            if (!enabled || _closing || _inputBlocked)
+            if (!enabled || _closing || (_inputBlocked && !_drawingOverlay))
             {
                 return;
             }
@@ -1415,7 +1670,7 @@ namespace CAS.VisionHelper.Client
             var panel = new Rect(
                 _dropdownAnchor.x,
                 _dropdownAnchor.yMax + U(4f),
-                _dropdownAnchor.width,
+                Mathf.Max(_dropdownAnchor.width, U(96f)),
                 itemHeight * _dropdownOptions.Length + padding * 2f);
 
             if (panel.yMax > _window.yMax - U(8f))
@@ -1423,9 +1678,10 @@ namespace CAS.VisionHelper.Client
                 panel.y = _dropdownAnchor.y - panel.height - U(4f);
             }
 
-            GUI.color = C(Color.white);
-            GUI.DrawTexture(panel, UiTextures.RoundedColor((int)panel.width, (int)panel.height, UInt(6f),
-                new Color(0.16f, 0.17f, 0.19f, 0.99f)));
+            DsSq(panel.x + U(1f), panel.y + U(3f), panel.width, panel.height, 9f, new Color(0f, 0f, 0f, 0.35f),
+                NControl);
+            DsCard(panel, 9f, new Color(0.125f, 0.153f, 0.176f, 0.99f), new Color(0.227f, 0.271f, 0.310f, 1f),
+                NControl);
 
             for (int i = 0; i < _dropdownOptions.Length; i++)
             {
@@ -1437,13 +1693,12 @@ namespace CAS.VisionHelper.Client
 
                 if (can && row.Contains(Event.current.mousePosition))
                 {
-                    GUI.color = C(Color.white);
-                    GUI.DrawTexture(row, UiTextures.RoundedColor((int)row.width, (int)row.height, UInt(4f),
-                        new Color(1f, 1f, 1f, 0.08f)));
+                    DsSq(row, 6f, AccentSoft, NControl);
                 }
 
-                GUI.Label(new Rect(row.x + U(8f), row.y, row.width - U(16f), row.height), option,
-                    Style(UInt(11f), can ? TextPrimary : Dim(TextSecondary)));
+                DsLabel(row.x + U(8f), row.y, row.width - U(16f), row.height, option, 10.5f,
+                    can ? (row.Contains(Event.current.mousePosition) ? Accent : TextPrimary) : TextFaint, false,
+                    TextAnchor.MiddleLeft, false, true);
 
                 Event rowEvent = Event.current;
                 if (can && rowEvent != null && rowEvent.type == EventType.MouseDown && rowEvent.button == 0
@@ -1898,7 +2153,11 @@ namespace CAS.VisionHelper.Client
 
             GUIStyle style = Style(UInt(11f), TextPrimary);
             Vector2 size = style.CalcSize(new GUIContent(_tooltip));
-            var rect = new Rect(_tooltipPos.x, _tooltipPos.y - U(13f), size.x + U(18f), U(26f));
+            float tipW = size.x + U(18f);
+            float tipH = U(26f);
+            float tipX = Mathf.Clamp(_tooltipPos.x, _window.x + U(6f), _window.x + W - tipW - U(6f));
+            float tipY = Mathf.Clamp(_tooltipPos.y - U(13f), _window.y + U(6f), _window.y + H - tipH - U(6f));
+            var rect = new Rect(tipX, tipY, tipW, tipH);
 
             GUI.color = C(Color.white);
             GUI.DrawTexture(rect,
@@ -1956,6 +2215,12 @@ namespace CAS.VisionHelper.Client
 
         private static void HandleDrag()
         {
+            if (QueryWindowOpen)
+            {
+                _dragging = false;
+                return;
+            }
+
             var header = new Rect(_window.x, _window.y, W, U(60f));
             Event e = Event.current;
 

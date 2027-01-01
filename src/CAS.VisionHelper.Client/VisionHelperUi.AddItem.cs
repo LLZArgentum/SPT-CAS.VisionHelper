@@ -52,15 +52,13 @@ namespace CAS.VisionHelper.Client
             }
 
             float panelW = U(720f);
-            float panelH = U(470f);
+            float panelH = U(430f);
             var panel = new Rect(_window.x + (W - panelW) * 0.5f, _window.y + (H - panelH) * 0.5f, panelW, panelH);
 
-            GUI.color = C(new Color(0f, 0f, 0f, 0.45f));
-            GUI.DrawTexture(_window, UiTextures.White);
-            GUI.color = C(Color.white);
+            DsSq(_window, 22f, new Color(0f, 0f, 0f, 0.55f), NWindow);
 
-            GUI.DrawTexture(panel, UiTextures.RoundedColor((int)panelW, (int)panelH, UInt(10f),
-                new Color(0.102f, 0.110f, 0.125f, 1f)));
+            DsSq(panel.x + U(2f), panel.y + U(8f), panelW, panelH, 20f, new Color(0f, 0f, 0f, 0.45f), NWindow);
+            DsCard(panel, 20f, PanelBg, AppLine, NWindow);
 
             // 标题
             GUI.Label(new Rect(panel.x + U(20f), panel.y + U(14f), U(400f), U(30f)), "新建配置",
@@ -129,16 +127,16 @@ namespace CAS.VisionHelper.Client
 
             DrawColorPreview(new Rect(colorRect.xMax + U(8f), colorRect.y, U(26f), U(26f)), _addColor);
 
-            // 左栏：36 色预设
+            // 左栏：36 色预设（12 × 3）
             float gridX = panel.x + U(20f);
             float gridY = panel.y + U(160f);
-            float cell = U(44f);
-            float gap = U(6f);
+            float cell = U(24f);
+            float gap = U(4f);
 
             for (int i = 0; i < Swatches.Length; i++)
             {
-                int col = i % 6;
-                int row = i / 6;
+                int col = i % 12;
+                int row = i / 12;
                 var cellRect = new Rect(gridX + (cell + gap) * col, gridY + (cell + gap) * row, cell, cell);
 
                 Color swatchColor;
@@ -147,8 +145,14 @@ namespace CAS.VisionHelper.Client
                     swatchColor = Color.white;
                 }
 
-                GUI.color = C(Color.white);
-                GUI.DrawTexture(cellRect, UiTextures.RoundedColor((int)cell, (int)cell, UInt(5f), swatchColor));
+                DsSq(cellRect, 6f, swatchColor, NSwatch);
+                bool selected = string.Equals(_addColor, Swatches[i], StringComparison.OrdinalIgnoreCase);
+                if (selected)
+                {
+                    DsSq(cellRect.x - U(2f), cellRect.y - U(2f), cellRect.width + U(4f), cellRect.height + U(4f), 8f,
+                        Accent, NSwatch);
+                    DsSq(cellRect.x, cellRect.y, cellRect.width, cellRect.height, 6f, swatchColor, NSwatch);
+                }
 
                 if (GUI.Button(cellRect, GUIContent.none, GUIStyle.none))
                 {
@@ -159,10 +163,13 @@ namespace CAS.VisionHelper.Client
                 }
             }
 
+            DsLabel(gridX, gridY + U(88f), U(330f), U(16f),
+                "点击色块选择颜色，或直接在左侧输入 HEX 颜色代码。", 9.5f, TextSecondary);
+
             // 右栏：搜索结果
             float rightX = panel.x + U(360f);
             float listTop = panel.y + U(54f);
-            float listBottom = panel.y + U(378f);
+            float listBottom = panel.y + U(352f);
             var listRect = new Rect(rightX, listTop, panel.width - U(380f), listBottom - listTop);
 
             GUI.color = C(Color.white);
@@ -271,7 +278,7 @@ namespace CAS.VisionHelper.Client
             }
 
             // 底部：搜索范围 + 搜索框 + 放大镜
-            float barY = panel.y + U(394f);
+            float barY = panel.y + U(370f);
 
             Dropdown(new Rect(rightX, barY, U(96f), U(26f)), "addScope", AddScopes[Mathf.Clamp(_addScope, 0, 2)],
                 AddScopes,

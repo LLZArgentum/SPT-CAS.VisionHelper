@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CAS VisionHelper · UI 优化方案 V3</title>
+<style>
+  :root{
+    --page:#0b0d10;--page-2:#101317;--paper:#14181d;--paper-2:#191e24;--line:#293039;
+    --text:#eef2f5;--muted:#9aa5af;--faint:#69747f;--lime:#b7e36a;--cyan:#63d9c2;--amber:#f0b35a;
+    --shadow:0 24px 80px rgba(0,0,0,.38);
+    --sans:"Inter","Microsoft YaHei","Noto Sans SC","Segoe UI",sans-serif;
+    --mono:"Cascadia Code","IBM Plex Mono","SFMono-Regular",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--page);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.65}
+  button{font:inherit;color:inherit;cursor:pointer}
+  a{color:inherit}
+  .wrap{max-width:1480px;margin:0 auto;padding:0 32px 80px}
+  .topbar{position:sticky;top:0;z-index:50;background:rgba(11,13,16,.86);backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+  .topbar-inner{max-width:1480px;margin:auto;padding:16px 32px;display:flex;align-items:center;justify-content:space-between;gap:24px}
+  .brand{display:flex;align-items:center;gap:12px;min-width:220px}
+  .brand-mark{width:34px;height:34px;display:grid;place-items:center;background:var(--lime);color:#11180a;border-radius:11px;corner-shape:squircle;font-weight:900;letter-spacing:-1px}
+  .brand-name{font-weight:800;letter-spacing:.02em}
+  .brand-sub{color:var(--muted);font-size:11px;letter-spacing:.16em;text-transform:uppercase}
+  .variant-tabs{display:flex;gap:6px;padding:5px;background:#11151a;border:1px solid var(--line);border-radius:16px;corner-shape:squircle}
+  .variant-tabs button{border:0;background:transparent;color:var(--muted);padding:9px 16px;border-radius:11px;corner-shape:squircle;font-weight:700;transition:.2s}
+  .variant-tabs button:hover{color:var(--text);background:rgba(255,255,255,.04)}
+  .variant-tabs button.active{background:var(--text);color:#11151a}
+  .top-meta{color:var(--muted);font-size:12px;text-align:right;min-width:220px}
+  .top-meta strong{color:var(--text)}
+  .hero{padding:64px 0 34px;display:grid;grid-template-columns:1.35fr .65fr;gap:48px;align-items:end}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;color:var(--lime);font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  .eyebrow:before{content:"";width:22px;height:2px;background:currentColor;border-radius:2px}
+  h1{font-size:clamp(34px,4vw,58px);line-height:1.08;letter-spacing:-.045em;margin:18px 0 20px;font-weight:850}
+  h1 span{color:var(--muted);font-weight:500}
+  .lead{font-size:17px;color:#b8c1c9;max-width:820px;margin:0}
+  .hero-card{background:linear-gradient(145deg,#171d22,#11151a);border:1px solid var(--line);border-radius:24px;corner-shape:squircle;padding:24px;box-shadow:var(--shadow)}
+  .hero-card .label{color:var(--muted);font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:800}
+  .hero-card h2{margin:8px 0 6px;font-size:24px;letter-spacing:-.02em}
+  .hero-card p{margin:0;color:var(--muted);font-size:13px}
+  .hero-card .rec{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;color:var(--lime);font-weight:800;font-size:13px}
+  .dot{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 5px rgba(183,227,106,.1)}
+  .section{padding:34px 0;border-top:1px solid var(--line)}
+  .section-head{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:22px}
+  .section h2{font-size:26px;line-height:1.2;letter-spacing:-.025em;margin:0}
+  .section p{margin:6px 0 0;color:var(--muted)}
+  .kicker{color:var(--faint);font-family:var(--mono);font-size:11px;letter-spacing:.08em}
+  .audit-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+  .audit-card{background:var(--paper);border:1px solid var(--line);border-radius:18px;corner-shape:squircle;padding:18px;min-height:172px}
+  .audit-card .num{font-family:var(--mono);color:var(--lime);font-size:12px}
+  .audit-card h3{font-size:15px;margin:14px 0 8px;line-height:1.35}
+  .audit-card p{font-size:12px;color:var(--muted);margin:0;line-height:1.6}
+  .variant-panel{display:none}
+  .variant-panel.active{display:block;animation:fade .25s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .variant-head{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:22px;corner-shape:squircle;padding:22px 24px;margin-bottom:16px}
+  .variant-title{display:flex;align-items:center;gap:14px}
+  .variant-letter{width:44px;height:44px;display:grid;place-items:center;border-radius:14px;corner-shape:squircle;background:var(--accent);color:var(--accent-ink);font-weight:900;font-size:20px}
+  .variant-head h3{margin:0;font-size:21px;letter-spacing:-.02em}
+  .variant-head p{margin:3px 0 0;color:var(--muted);font-size:13px}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;justify-content:flex-end}
+  .chip{font-size:11px;color:var(--muted);border:1px solid var(--line);background:#11151a;padding:5px 10px;border-radius:999px;white-space:nowrap}
+  .chip.accent{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent);background:color-mix(in srgb,var(--accent) 9%,transparent)}
+  .screen-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:18px 0 12px}
+  .screen-tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .screen-tabs button{background:transparent;border:1px solid var(--line);color:var(--muted);padding:7px 13px;border-radius:10px;corner-shape:squircle;font-size:12px;font-weight:700}
+  .screen-tabs button:hover{color:var(--text);border-color:#3a444e}
+  .screen-tabs button.active{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 38%,transparent);color:var(--accent)}
+  .scale-note{color:var(--faint);font-family:var(--mono);font-size:11px}
+  .stage{background:#080a0c;border:1px solid var(--line);border-radius:24px;corner-shape:squircle;padding:18px;overflow:hidden;box-shadow:var(--shadow)}
+  .viewport{position:relative;width:100%;aspect-ratio:900/560;overflow:hidden;border-radius:15px;background:#050607}
+  .mock{position:absolute;left:0;top:0;width:900px;height:560px;transform:scale(var(--scale,1));transform-origin:top left;overflow:hidden;font-family:var(--sans);color:var(--text);background:var(--bg);font-size:12px;line-height:1.4}
+  .screen{display:none}
+  .screen.active{display:block}
+  .app{width:900px;height:560px;display:grid;grid-template-columns:60px 1fr;background:var(--bg);border-radius:22px;corner-shape:squircle;overflow:hidden;border:1px solid var(--app-line)}
+  .rail{background:var(--rail);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:8px}
+  .rail-logo{width:34px;height:34px;border-radius:11px;corner-shape:squircle;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:950;font-size:17px;letter-spacing:-1px;margin-bottom:12px}
+  .rail-btn{width:38px;height:38px;border:0;background:transparent;color:var(--muted);border-radius:12px;corner-shape:squircle;display:grid;place-items:center;position:relative}
+  .rail-btn:hover{background:rgba(255,255,255,.05);color:var(--text)}
+  .rail-btn.active{background:var(--accent-soft);color:var(--accent)}
+  .rail-btn.active:before{content:"";position:absolute;left:-11px;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--accent)}
+  .rail-spacer{flex:1}
+  .icon{width:18px;height:18px;display:inline-block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .main{min-width:0;display:flex;flex-direction:column}
+  .topbar-mock{height:62px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:var(--header)}
+  .crumb{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:11px}
+  .crumb strong{color:var(--text);font-size:14px;font-weight:750}
+  .top-actions{display:flex;align-items:center;gap:8px}
+  .status-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:750;font-size:10px;border:1px solid color-mix(in srgb,var(--accent) 25%,transparent)}
+  .status-pill .dot{width:5px;height:5px;box-shadow:none}
+  .icon-btn{width:30px;height:30px;border:1px solid var(--line);background:var(--surface-2);color:var(--muted);border-radius:9px;corner-shape:squircle;display:grid;place-items:center}
+  .icon-btn:hover{color:var(--text);border-color:#3b454f}
+  .icon-btn .icon{width:15px;height:15px}
+  .content{flex:1;min-height:0;padding:22px 24px;overflow:hidden}
+  .page-title{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:18px}
+  .page-title h1{font-size:24px;line-height:1.15;letter-spacing:-.03em;margin:0 0 5px;font-weight:800}
+  .page-title p{margin:0;color:var(--muted);font-size:11px}
+  .title-icon{width:38px;height:38px;border-radius:12px;corner-shape:squircle;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none}
+  .title-icon .icon{width:20px;height:20px}
+  .meta-strip{display:grid;grid-template-columns:1.6fr .7fr 1fr;background:var(--surface);border:1px solid var(--line);border-radius:16px;corner-shape:squircle;overflow:hidden;margin-bottom:16px}
+  .meta-item{padding:13px 16px;border-right:1px solid var(--line);min-width:0}
+  .meta-item:last-child{border-right:0}
+  .meta-label{color:var(--muted);font-size:10px;margin-bottom:5px}
+  .meta-value{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mono{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .detail-grid{display:grid;grid-template-columns:1fr 252px;gap:16px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;corner-shape:squircle;overflow:hidden}
+  .card-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--line)}
+  .card-head h2{font-size:12px;margin:0;font-weight:800;letter-spacing:.02em}
+  .card-head span{color:var(--muted);font-size:10px}
+  .setting-row{display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid var(--line);min-height:62px}
+  .setting-row:last-child{border-bottom:0}
+  .setting-icon{width:32px;height:32px;border-radius:10px;corner-shape:squircle;background:var(--surface-3);color:var(--muted);display:grid;place-items:center;flex:none}
+  .setting-icon .icon{width:16px;height:16px}
+  .setting-copy{flex:1;min-width:0}
+  .setting-copy strong{display:block;font-size:12px;font-weight:720;margin-bottom:3px}
+  .setting-copy small{display:block;color:var(--muted);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .keycap{height:26px;min-width:34px;padding:0 8px;display:inline-grid;place-items:center;background:var(--surface-3);border:1px solid var(--line);border-bottom-color:#3b444d;border-radius:7px;corner-shape:squircle;color:var(--text);font-family:var(--mono);font-size:10px;font-weight:700}
+  .btn{height:32px;padding:0 13px;border:1px solid var(--line);background:var(--surface-2);color:var(--text);border-radius:10px;corner-shape:squircle;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-weight:750;font-size:11px;white-space:nowrap}
+  .btn:hover{background:var(--surface-3)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .btn.primary:hover{filter:brightness(1.06)}
+  .btn.ghost{background:transparent}
+  .btn .icon{width:14px;height:14px}
+  .switch{width:40px;height:22px;border-radius:999px;background:var(--surface-3);border:1px solid var(--line);position:relative;flex:none;transition:.18s}
+  .switch:after{content:"";position:absolute;width:16px;height:16px;left:2px;top:2px;border-radius:50%;background:var(--muted);transition:.18s}
+  .switch.on{background:var(--accent);border-color:var(--accent)}
+  .switch.on:after{left:20px;background:var(--accent-ink)}
+  .side-stack{display:flex;flex-direction:column;gap:12px}
+  .status-card{padding:16px;background:linear-gradient(150deg,var(--accent-soft),var(--surface) 58%);border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line));border-radius:16px;corner-shape:squircle}
+  .status-card .label{font-size:10px;color:var(--muted);font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+  .status-card .big{font-size:20px;font-weight:850;letter-spacing:-.03em;margin:7px 0 2px}
+  .status-card p{color:var(--muted);font-size:10px;margin:0}
+  .status-rows{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+  .status-line{display:flex;align-items:center;justify-content:space-between;padding:6px 0;color:var(--muted);font-size:10px}
+  .status-line strong{color:var(--text);font-weight:700}
+  .footer-mock{margin-top:14px;display:flex;justify-content:space-between;color:var(--faint);font-size:9px;padding:0 2px}
+  .footer-mock a{color:var(--accent);text-decoration:none}
+  .enemy-grid{display:grid;grid-template-columns:310px 1fr;gap:16px;height:414px}
+  .preview-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;corner-shape:squircle;padding:14px;display:flex;flex-direction:column;gap:12px}
+  .preview-stage{position:relative;flex:1;min-height:178px;border-radius:12px;corner-shape:squircle;background:radial-gradient(ellipse at 50% 35%,#263038 0%,#151a1f 48%,#0e1216 100%);border:1px solid var(--line);overflow:hidden}
+  .preview-stage:before{content:"";position:absolute;left:0;right:0;bottom:0;height:42%;background:linear-gradient(180deg,transparent,rgba(0,0,0,.28));border-top:1px solid rgba(255,255,255,.04)}
+  .preview-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);background-size:28px 28px;mask-image:linear-gradient(to bottom,black,transparent)}
+  .marker{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px}
+  .marker-name{padding:4px 8px;background:rgba(8,10,12,.78);border:1px solid var(--accent);border-radius:7px;corner-shape:squircle;color:var(--text);font-size:9px;font-weight:750;white-space:nowrap}
+  .marker-name em{color:var(--accent);font-style:normal;margin-left:5px;font-family:var(--mono)}
+  .marker-body{width:20px;height:34px;border-radius:9px 9px 5px 5px;corner-shape:squircle;background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 45%,#111));box-shadow:0 0 24px color-mix(in srgb,var(--accent) 30%,transparent)}
+  .marker-body:before{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:var(--accent);left:50%;top:-14px;transform:translateX(-50%);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 15%,transparent)}
+  .preview-caption{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:9px}
+  .mini-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:10px}
+  .mini-row:last-child{border-bottom:0}
+  .mini-row span{color:var(--muted)}
+  .control-card{background:var(--surface);border:1px solid var(--line);border-radius:16px;corner-shape:squircle;overflow:hidden;display:flex;flex-direction:column}
+  .seg-tabs{display:flex;gap:4px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .seg-tabs span{padding:6px 11px;border-radius:8px;corner-shape:squircle;color:var(--muted);font-size:10px;font-weight:700}
+  .seg-tabs .active{background:var(--accent-soft);color:var(--accent)}
+  .control-body{padding:12px 14px;overflow:hidden}
+  .compact-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:10px}
+  .compact-row:last-child{border-bottom:0}
+  .compact-row .label{display:flex;align-items:center;gap:8px}
+  .compact-row .label .icon{width:14px;height:14px;color:var(--muted)}
+  .select{height:26px;padding:0 25px 0 9px;border:1px solid var(--line);border-radius:8px;corner-shape:squircle;background:var(--surface-2);color:var(--text);font-size:10px;min-width:82px}
+  .preset-head{display:flex;align-items:center;justify-content:space-between;margin:13px 0 9px}
+  .preset-head strong{font-size:11px}
+  .preset-head span{color:var(--muted);font-size:9px}
+  .preset-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .preset{height:29px;display:flex;align-items:center;gap:7px;padding:0 8px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;corner-shape:squircle;color:var(--muted);font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .preset .swatch{width:8px;height:8px;border-radius:3px;corner-shape:squircle;flex:none}
+  .preset .tiny-switch{margin-left:auto;width:23px;height:13px;border-radius:999px;background:var(--accent);position:relative;flex:none}
+  .preset .tiny-switch:after{content:"";position:absolute;right:2px;top:2px;width:9px;height:9px;border-radius:50%;background:var(--accent-ink)}
+  .query-wrap{width:900px;height:560px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#1a2229 0%,#0a0d10 58%,#060708 100%);position:relative}
+  .query-window{width:760px;height:458px;background:var(--surface);border:1px solid var(--app-line);border-radius:20px;corner-shape:squircle;box-shadow:0 30px 90px rgba(0,0,0,.55);overflow:hidden;display:flex;flex-direction:column}
+  .query-head{height:74px;flex:none;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--line)}
+  .query-logo{width:36px;height:36px;border-radius:11px;corner-shape:squircle;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
+  .query-title{flex:1}
+  .query-title h1{font-size:17px;margin:0 0 3px;letter-spacing:-.02em}
+  .query-title p{margin:0;color:var(--muted);font-size:10px}
+  .search-row{display:flex;gap:10px;padding:16px 20px 12px}
+  .search-box{height:38px;flex:1;display:flex;align-items:center;gap:9px;background:var(--bg);border:1px solid var(--line);border-radius:11px;corner-shape:squircle;padding:0 12px;color:var(--muted)}
+  .search-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .search-box input{background:transparent;border:0;outline:0;color:var(--text);font:inherit;font-size:12px;flex:1;min-width:0}
+  .search-box input::placeholder{color:var(--faint)}
+  .search-box .keycap{height:21px;min-width:25px;font-size:9px}
+  .table{width:calc(100% - 40px);margin:0 20px;border:1px solid var(--line);border-radius:12px;corner-shape:squircle;overflow:hidden}
+  .table-head,.table-row{display:grid;grid-template-columns:1.05fr 1.45fr 54px;align-items:center;gap:12px;padding:0 14px}
+  .table-head{height:34px;background:var(--surface-2);color:var(--muted);font-size:9px;font-weight:750;border-bottom:1px solid var(--line)}
+  .table-row{height:47px;border-bottom:1px solid var(--line);color:var(--text);font-size:11px;position:relative}
+  .table-row:last-child{border-bottom:0}
+  .table-row:hover{background:rgba(255,255,255,.025)}
+  .table-row.selected{background:var(--accent-soft)}
+  .table-row.selected:before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:3px;background:var(--accent)}
+  .table-row .id{color:var(--muted);font-size:10px}
+  .info-btn{width:24px;height:24px;border:1px solid var(--line);background:var(--surface-2);color:var(--muted);border-radius:50%;display:grid;place-items:center;margin-left:auto}
+  .info-btn .icon{width:13px;height:13px}
+  .info-btn.active{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+  .query-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 20px;color:var(--muted);font-size:9px;margin-top:auto}
+  .query-foot strong{color:var(--text)}
+  .tooltip{position:absolute;width:282px;background:#20272d;border:1px solid #3a454f;border-radius:13px;corner-shape:squircle;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:13px 14px;z-index:5}
+  .tooltip:after{content:"";position:absolute;right:26px;top:-6px;width:10px;height:10px;background:#20272d;border-left:1px solid #3a454f;border-top:1px solid #3a454f;transform:rotate(45deg);border-radius:2px}
+  .tooltip .tip-label{color:var(--accent);font-size:9px;font-weight:850;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
+  .tooltip p{margin:0;color:#d7dee4;font-size:10px;line-height:1.65}
+  .tooltip .tip-foot{margin-top:9px;padding-top:8px;border-top:1px solid #354049;color:var(--muted);font-size:9px;display:flex;align-items:center;gap:5px}
+  .tooltip .icon{width:12px;height:12px}
+  .settings-window{width:520px;background:var(--surface);border:1px solid var(--app-line);border-radius:20px;corner-shape:squircle;box-shadow:0 30px 90px rgba(0,0,0,.55);overflow:hidden}
+  .settings-head{height:64px;display:flex;align-items:center;gap:11px;padding:0 20px;border-bottom:1px solid var(--line)}
+  .settings-head h1{font-size:16px;margin:0;flex:1}
+  .settings-body{padding:8px 20px 18px}
+  .settings-item{display:flex;align-items:flex-start;gap:14px;padding:17px 0;border-bottom:1px solid var(--line)}
+  .settings-item:last-child{border-bottom:0}
+  .settings-item .copy{flex:1}
+  .settings-item strong{display:block;font-size:12px;margin-bottom:4px}
+  .settings-item p{margin:0;color:var(--muted);font-size:10px;line-height:1.6}
+  .settings-item .select{height:32px;min-width:132px;margin-top:2px}
+  .settings-item .switch{margin-top:3px}
+  .settings-note{margin-top:8px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 20%,transparent);border-radius:11px;corner-shape:squircle;padding:11px 12px;color:var(--muted);font-size:10px;display:flex;gap:9px}
+  .settings-note .icon{color:var(--accent);width:15px;height:15px;margin-top:1px}
+  .variant-a{--bg:#0b0e11;--app-line:#2a323a;--rail:#11161a;--header:#0f1317;--surface:#13181d;--surface-2:#191f25;--surface-3:#222a31;--line:#293139;--text:#f2f5f7;--muted:#98a3ad;--faint:#68737e;--accent:#b7e36a;--accent-ink:#17210a;--accent-soft:rgba(183,227,106,.11)}
+  .variant-b{--bg:#0c1116;--app-line:#2a3640;--rail:#10171d;--header:#0e151b;--surface:#131c23;--surface-2:#19242d;--surface-3:#22303a;--line:#293843;--text:#eff6f7;--muted:#93a7b2;--faint:#657b87;--accent:#63d9c2;--accent-ink:#07211c;--accent-soft:rgba(99,217,194,.11)}
+  .variant-c{--bg:#0d0e10;--app-line:#343232;--rail:#141516;--header:#111213;--surface:#171819;--surface-2:#1e2021;--surface-3:#27292a;--line:#333536;--text:#f5f3ef;--muted:#a5a29b;--faint:#716e68;--accent:#f0b35a;--accent-ink:#251704;--accent-soft:rgba(240,179,90,.11)}
+  .app.nav-mode{grid-template-columns:214px 1fr}
+  .side-nav{background:var(--rail);border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:4px}
+  .side-brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .side-brand .rail-logo{margin:0;width:32px;height:32px;border-radius:10px;corner-shape:squircle}
+  .side-brand strong{display:block;font-size:14px;line-height:1.2}
+  .side-brand small{color:var(--muted);font-size:8px;letter-spacing:.14em}
+  .nav-label{color:var(--faint);font-size:8px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;padding:12px 10px 6px}
+  .nav-item{height:35px;display:flex;align-items:center;gap:9px;padding:0 10px;border-radius:9px;corner-shape:squircle;color:var(--muted);font-size:10px;font-weight:650}
+  .nav-item .icon{width:15px;height:15px}
+  .nav-item:hover{background:rgba(255,255,255,.035);color:var(--text)}
+  .nav-item.active{background:var(--accent-soft);color:var(--accent)}
+  .nav-item .nav-badge{margin-left:auto;font-family:var(--mono);font-size:8px;color:var(--faint)}
+  .side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);color:var(--faint);font-size:8px;line-height:1.7}
+  .tile-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+  .tile{background:var(--surface);border:1px solid var(--line);border-radius:13px;corner-shape:squircle;padding:12px 14px;min-width:0}
+  .tile label{color:var(--muted);font-size:9px;display:block;margin-bottom:5px}
+  .tile strong{font-size:12px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tile small{color:var(--faint);font-size:8px}
+  .b-enemy-grid{height:414px;display:grid;grid-template-columns:270px 1fr;gap:14px}
+  .b-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .b-presets .preset{height:30px}
+  .c-meta{display:flex;align-items:stretch;background:var(--surface);border:1px solid var(--line);border-radius:13px;corner-shape:squircle;overflow:hidden;margin-bottom:14px}
+  .c-meta-item{padding:10px 14px;border-right:1px solid var(--line);min-width:0;flex:1}
+  .c-meta-item:first-child{flex:1.7}
+  .c-meta-item:last-child{border:0}
+  .c-meta-item label{display:block;color:var(--muted);font-size:8px;margin-bottom:3px}
+  .c-meta-item strong{font-size:10px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .c-detail-grid{display:grid;grid-template-columns:1.35fr .65fr;gap:14px}
+  .c-setting-row{min-height:54px;padding:10px 13px}
+  .c-setting-row .setting-icon{width:28px;height:28px;border-radius:8px;corner-shape:squircle}
+  .c-setting-row .setting-copy strong{font-size:11px}
+  .c-setting-row .setting-copy small{font-size:9px}
+  .c-status-card{padding:14px}
+  .c-status-card .big{font-size:18px}
+  .c-enemy-grid{height:414px;display:grid;grid-template-columns:286px 1fr;gap:14px}
+  .c-control-body{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
+  .c-presets{grid-column:1/-1}
+  .c-preset-grid{grid-template-columns:repeat(3,1fr)}
+  .c-query-window{width:800px;height:462px}
+  .c-query-window .table-row{height:45px}
+  .compare-table{width:100%;border-collapse:separate;border-spacing:0;background:var(--paper);border:1px solid var(--line);border-radius:18px;corner-shape:squircle;overflow:hidden;font-size:12px}
+  .compare-table th,.compare-table td{text-align:left;padding:14px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+  .compare-table th{background:#11151a;color:var(--muted);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+  .compare-table tr:last-child td{border-bottom:0}
+  .compare-table td:first-child{color:var(--muted);width:150px}
+  .compare-table .best{color:var(--lime);font-weight:800}
+  .token-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
+  .token-card{grid-column:span 4;background:var(--paper);border:1px solid var(--line);border-radius:18px;corner-shape:squircle;padding:20px}
+  .token-card.wide{grid-column:span 6}
+  .token-card h3{margin:0 0 14px;font-size:14px}
+  .swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .swatch-item{font-size:9px;color:var(--muted)}
+  .swatch-color{height:44px;border-radius:10px;corner-shape:squircle;border:1px solid rgba(255,255,255,.1);margin-bottom:6px}
+  .radius-demo{display:flex;align-items:end;gap:14px;height:92px}
+  .radius-box{width:58px;height:58px;background:linear-gradient(145deg,var(--lime),#5d8430);border-radius:var(--r);corner-shape:squircle;display:grid;place-items:center;color:#11180a;font-family:var(--mono);font-size:10px;font-weight:800}
+  .type-row{display:flex;align-items:baseline;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+  .type-row:last-child{border:0}
+  .type-row span{color:var(--muted);font-family:var(--mono);font-size:10px}
+  .shape-compare{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .shape-sample{height:110px;background:#1b2229;border:1px solid var(--line);display:grid;place-items:center;border-radius:14px;corner-shape:squircle}
+  .shape-sample .box{width:70px;height:70px;background:var(--lime);display:grid;place-items:center;color:#11180a;font-weight:850;font-size:11px;text-align:center}
+  .shape-sample.round .box{border-radius:20px}
+  .shape-sample.squircle .box{border-radius:20px;corner-shape:squircle}
+  code{font-family:var(--mono);font-size:.92em;color:#d8e6ef}
+  pre{margin:14px 0 0;background:#0b0f13;border:1px solid var(--line);border-radius:12px;corner-shape:squircle;padding:14px;overflow:auto;color:#c8d4dd;font-size:11px;line-height:1.65}
+  .map-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  .map-item{background:var(--paper);border:1px solid var(--line);border-radius:16px;corner-shape:squircle;padding:18px;display:grid;grid-template-columns:38px 1fr;gap:14px}
+  .map-item .map-icon{width:38px;height:38px;border-radius:12px;corner-shape:squircle;background:var(--lime-soft,rgba(183,227,106,.1));color:var(--lime);display:grid;place-items:center}
+  .map-item h3{margin:0 0 5px;font-size:14px}
+  .map-item p{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+  .map-item .route{display:block;margin-top:8px;color:var(--lime);font-family:var(--mono);font-size:10px}
+  .priority-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .priority{background:var(--paper);border:1px solid var(--line);border-radius:18px;corner-shape:squircle;padding:20px}
+  .priority .p-label{font-family:var(--mono);font-size:11px;color:var(--lime);font-weight:800}
+  .priority h3{margin:10px 0 8px;font-size:16px}
+  .priority ul{margin:0;padding-left:18px;color:var(--muted);font-size:12px}
+  .priority li{margin:5px 0}
+  .checks{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+  .check{background:#11161a;border:1px solid var(--line);border-radius:12px;corner-shape:squircle;padding:12px;color:var(--muted);font-size:11px;display:flex;gap:8px;align-items:flex-start}
+  .check .icon{width:14px;height:14px;color:var(--lime);margin-top:2px}
+  .final-rec{background:linear-gradient(135deg,rgba(183,227,106,.13),rgba(183,227,106,.03));border:1px solid rgba(183,227,106,.25);border-radius:24px;corner-shape:squircle;padding:30px;display:grid;grid-template-columns:1fr auto;gap:30px;align-items:center}
+  .final-rec h2{font-size:28px;letter-spacing:-.03em;margin:0 0 8px}
+  .final-rec p{margin:0;color:var(--muted);max-width:900px}
+  .final-rec .stamp{border:1px solid rgba(183,227,106,.35);color:var(--lime);border-radius:18px;corner-shape:squircle;padding:18px 22px;text-align:center;min-width:170px}
+  .final-rec .stamp strong{display:block;font-size:28px;line-height:1.1}
+  .final-rec .stamp span{font-size:10px;letter-spacing:.12em}
+  .foot{padding-top:30px;color:var(--faint);font-size:11px;display:flex;justify-content:space-between;gap:20px}
+  @media(max-width:1100px){.audit-grid{grid-template-columns:repeat(2,1fr)}.token-card{grid-column:span 6}.hero{grid-template-columns:1fr}.hero-card{max-width:620px}.checks{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:760px){.wrap{padding:0 16px 50px}.topbar-inner{padding:12px 16px;flex-wrap:wrap}.brand,.top-meta{min-width:0}.top-meta{display:none}.variant-tabs{width:100%;justify-content:space-between}.variant-tabs button{padding:8px 10px;font-size:12px}.hero{padding-top:38px}.audit-grid,.token-grid,.map-grid,.priority-grid{grid-template-columns:1fr}.token-card,.token-card.wide{grid-column:auto}.variant-head{grid-template-columns:1fr}.chips{justify-content:flex-start}.compare-table{display:block;overflow:auto}.final-rec{grid-template-columns:1fr}.section-head{align-items:flex-start;flex-direction:column}.checks{grid-template-columns:1fr}.stage{padding:8px;border-radius:16px}.scale-note{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/><path d="M9 3v15M15 6v15"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="M3 8v9l9 5 9-5V8M12 13v9"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21h-4v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3.1 14H3v-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.5V3h4v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.5 1h.1v4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V3h8v3M19 6l-1 15H6L5 6M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M7 16h10"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 9a7 7 0 0 1 11.5-2L20 9M4 15l2.4 2A7 7 0 0 0 18 15"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8l10-5Z"/><path d="m2 12 10 5 10-5M2 16l10 5 10-5"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M6.3 5.7a8 8 0 1 0 11.4 0"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V3M5 4h12l-2 4 2 4H5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark">C</div>
+      <div><div class="brand-name">CAS VisionHelper</div><div class="brand-sub">UI Optimization / V3</div></div>
+    </div>
+    <nav class="variant-tabs" aria-label="方案切换">
+      <button class="active" data-variant-tab="a">A · 精密控制台</button>
+      <button data-variant-tab="b">B · 双栏聚焦</button>
+      <button data-variant-tab="c">C · 战术低干扰</button>
+    </nav>
+    <div class="top-meta">基准 <strong>900 × 560</strong><br>显示倍率 <strong>1.5×</strong> · 2027.01</div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Design Review & Direction</div>
+      <h1>不是再换一层皮，<br><span>而是重构配置层的秩序。</span></h1>
+      <p class="lead">现有 V1 / V2 已经把圆角改为连续曲率，也补齐了新需求，但“卡片变多”并不等于“效率变高”。V3 将信息层级、长页导航、查询反馈和控件状态一起重做，让 900 × 560 的游戏内窗口仍然轻快、可扫读、可键盘操作。</p>
+    </div>
+    <aside class="hero-card">
+      <div class="label">Recommendation</div>
+      <h2>推荐 A 为主壳，借用 B 的导航与 C 的密度</h2>
+      <p>保留 CAS 的品牌识别与 56px 图标栏；设置页改为“摘要 + 主设置 + 状态侧栏”；敌人/地点/物品页加入页内分区导航与可搜索预设。</p>
+      <div class="rec"><span class="dot"></span>落地风险最低，视觉提升最均衡</div>
+    </aside>
+  </section>
+
+  <section class="section" id="audit">
+    <div class="section-head">
+      <div><div class="kicker">01 / AUDIT</div><h2>现有两版的主要问题</h2><p>问题不在“不够圆”，而在“圆角、卡片与颜色同时增加后，层级反而被稀释”。</p></div>
+    </div>
+    <div class="audit-grid">
+      <article class="audit-card"><div class="num">01</div><h3>卡片过密，分组不清</h3><p>V1 / V2 给几乎所有元素加容器，设置行、信息行、按钮都像卡片，缺少主次。</p></article>
+      <article class="audit-card"><div class="num">02</div><h3>长页仍然难扫读</h3><p>敌人页同时存在 14 阵营标记与 14 阵营尸体开关，重复结构造成双重滚动。</p></article>
+      <article class="audit-card"><div class="num">03</div><h3>查询工具缺完整状态</h3><p>没有空结果、加载、错误、键盘焦点与清空态；tooltip 靠近表格时容易遮挡下一行。</p></article>
+      <article class="audit-card"><div class="num">04</div><h3>状态与语义不够明确</h3><p>绿色同时表示品牌、开启、选中、成功；图标、热键、危险操作缺少统一编码。</p></article>
+      <article class="audit-card"><div class="num">05</div><h3>曲率规则过于一刀切</h3><p>小按钮、色块、开关与窗口使用同一套大圆角，会损失形状语义；应分级而非全部放大。</p></article>
+    </div>
+  </section>
+
+  <section class="section" id="directions">
+    <div class="section-head">
+      <div><div class="kicker">02 / DIRECTIONS</div><h2>三套可落地方向</h2><p>点击屏幕标签查看关键页面。所有稿均以 900 × 560 逻辑像素绘制，并按容器等比缩放。</p></div>
+    </div>
+
+    <div class="variant-panel variant-a active" data-variant-panel="a">
+      <div class="variant-head">
+        <div class="variant-title"><div class="variant-letter">A</div><div><h3>精密控制台 · Precision</h3><p>保留 CAS 原有骨架，用更克制的表面层级、固定摘要区和状态侧栏换取稳定感。</p></div></div>
+        <div class="chips"><span class="chip accent">推荐主方案</span><span class="chip">低迁移成本</span><span class="chip">品牌延续</span><span class="chip">密度 中</span></div>
+      </div>
+      <div class="screen-bar"><div class="screen-tabs" data-screen-tabs="a"><button class="active" data-screen="details">详细信息</button><button data-screen="enemy">敌人/队友标记</button><button data-screen="query">物品 ID 查询</button><button data-screen="settings">查询设置</button></div><span class="scale-note">900 × 560 / 1.5×</span></div>
+      <div class="stage"><div class="viewport" data-viewport>
+        <div class="mock">
+          <div class="screen active" data-screen-panel="details">
+            <div class="app">
+              <aside class="rail">
+                <div class="rail-logo">C</div>
+                <button class="rail-btn active" aria-label="详细信息"><svg class="icon"><use href="#i-grid"/></svg></button>
+                <button class="rail-btn" aria-label="画面标记"><svg class="icon"><use href="#i-target"/></svg></button>
+                <button class="rail-btn" aria-label="辅助 HUD"><svg class="icon"><use href="#i-heart"/></svg></button>
+                <div class="rail-spacer"></div>
+                <button class="rail-btn" aria-label="刷新"><svg class="icon"><use href="#i-refresh"/></svg></button>
+                <button class="rail-btn" aria-label="设置"><svg class="icon"><use href="#i-settings"/></svg></button>
+                <button class="rail-btn" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+              </aside>
+              <div class="main">
+                <div class="topbar-mock"><div class="crumb"><span>CAS</span><svg class="icon" style="width:12px;height:12px"><use href="#i-chevron"/></svg><strong>详细信息</strong></div><div class="top-actions"><span class="status-pill"><span class="dot"></span>模组运行中</span><button class="icon-btn"><svg class="icon"><use href="#i-settings"/></svg></button></div></div>
+                <div class="content">
+                  <div class="page-title"><div><h1>详细信息</h1><p>版本信息、通用设置与模组状态</p></div><div class="title-icon"><svg class="icon"><use href="#i-info"/></svg></div></div>
+                  <div class="meta-strip">
+                    <div class="meta-item"><div class="meta-label">目标版本</div><div class="meta-value mono">SPT 5.0.0 · BEM 20261203</div></div>
+                    <div class="meta-item"><div class="meta-label">模组版本</div><div class="meta-value mono">v0.4.2.5</div></div>
+                    <div class="meta-item"><div class="meta-label">打包时间</div><div class="meta-value mono">2027/01/01 15:00</div></div>
+                  </div>
+                  <div class="detail-grid">
+                    <div class="card">
+                      <div class="card-head"><h2>通用</h2><span>3 项</span></div>
+                      <div class="setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-power"/></svg></div><div class="setting-copy"><strong>启用模组</strong><small>开启全部视觉辅助功能</small></div><span class="keycap">F8</span><span class="switch on"></span></div>
+                      <div class="setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-keyboard"/></svg></div><div class="setting-copy"><strong>配置页启用热键</strong><small>打开 / 关闭配置页</small></div><button class="btn ghost"><span class="keycap">F9</span></button></div>
+                      <div class="setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-search"/></svg></div><div class="setting-copy"><strong>物品 ID 查询工具</strong><small>按名称或 ID 查询 SPT 物品数据库</small></div><button class="btn primary"><svg class="icon"><use href="#i-search"/></svg>查询</button></div>
+                    </div>
+                    <div class="side-stack">
+                      <div class="status-card"><div class="label">System Status</div><div class="big">已启用</div><p>所有模块正常加载</p><div class="status-rows"><div class="status-line"><span>画面标记</span><strong>3 / 3</strong></div><div class="status-line"><span>辅助 HUD</span><strong>开启</strong></div><div class="status-line"><span>配置热键</span><strong class="mono">F9</strong></div></div></div>
+                      <div class="card" style="padding:14px"><div class="meta-label">快捷入口</div><div class="status-line"><span>物品数据库</span><svg class="icon" style="width:13px;height:13px;color:var(--accent)"><use href="#i-database"/></svg></div><div class="status-line"><span>作者主页</span><svg class="icon" style="width:13px;height:13px;color:var(--accent)"><use href="#i-chevron"/></svg></div></div>
+                    </div>
+                  </div>
+                  <div class="footer-mock"><span>本模组由 CansolAqr_ 制作</span><a>https://sns.oddba.cn/users/CZx3n4Rejxt</a></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="screen" data-screen-panel="enemy">
+            <div class="app">
+              <aside class="rail">
+                <div class="rail-logo">C</div><button class="rail-btn" aria-label="详细信息"><svg class="icon"><use href="#i-grid"/></svg></button><button class="rail-btn active" aria-label="画面标记"><svg class="icon"><use href="#i-target"/></svg></button><button class="rail-btn" aria-label="辅助 HUD"><svg class="icon"><use href="#i-heart"/></svg></button><div class="rail-spacer"></div><button class="rail-btn" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+              </aside>
+              <div class="main">
+                <div class="topbar-mock"><div class="crumb"><span>画面标记</span><svg class="icon" style="width:12px;height:12px"><use href="#i-chevron"/></svg><strong>敌人/队友标记</strong></div><div class="top-actions"><span class="status-pill"><span class="dot"></span>已启用</span><span class="keycap">F7</span></div></div>
+                <div class="content">
+                  <div class="page-title"><div><h1>敌人/队友标记</h1><p>标记规则、阵营预设与显示样式</p></div><button class="btn ghost"><svg class="icon"><use href="#i-refresh"/></svg>刷新配置</button></div>
+                  <div class="enemy-grid">
+                    <div class="preview-card">
+                      <div class="preview-stage"><div class="preview-grid"></div><div class="marker"><div class="marker-name">拾荒者 TEST <em>23m</em></div><div class="marker-body"></div></div></div>
+                      <div class="preview-caption"><span>实时预览</span><span class="mono">900 × 560</span></div>
+                      <div class="mini-row"><span>启用敌人/队友标记</span><span class="switch on"></span></div>
+                      <div class="mini-row"><span>遮挡剔除</span><span class="switch on"></span></div>
+                      <div class="mini-row"><span>标记距离</span><span class="keycap">400</span></div>
+                      <div class="mini-row"><span>精确标记</span><span class="switch on"></span></div>
+                    </div>
+                    <div class="control-card">
+                      <div class="seg-tabs"><span class="active">常规</span><span>刷新策略</span><span>高级</span></div>
+                      <div class="control-body">
+                        <div class="compact-row"><span class="label"><svg class="icon"><use href="#i-refresh"/></svg>刷新策略</span><select class="select"><option>始终</option></select></div>
+                        <div class="compact-row"><span class="label"><svg class="icon"><use href="#i-bolt"/></svg>强制刷新热键</span><span class="keycap">F8</span></div>
+                        <div class="compact-row"><span class="label"><svg class="icon"><use href="#i-eye"/></svg>启用刷新追踪</span><span class="switch on"></span></div>
+                        <div class="preset-head"><strong>阵营预设</strong><span>14 / 14 已开启 · 搜索</span></div>
+                        <div class="preset-grid">
+                          <div class="preset"><span class="swatch" style="background:#58a6ff"></span>PMC USEC<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#ef5b5b"></span>PMC BEAR<span class="tiny-switch"></span></div>
+                          <div class="preset"><span class="swatch" style="background:#e5b84b"></span>拾荒者 SCAV<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#ef8a3c"></span>掠夺者 RAIDER<span class="tiny-switch"></span></div>
+                          <div class="preset"><span class="swatch" style="background:#3d3f43"></span>黑色军团<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#e85b75"></span>游荡者 ROGUE<span class="tiny-switch"></span></div>
+                          <div class="preset"><span class="swatch" style="background:#5ed6c2"></span>狙击手<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#e8c84b"></span>BTR<span class="tiny-switch"></span></div>
+                          <div class="preset"><span class="swatch" style="background:#9aa0a6"></span>平民<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#b47cff"></span>首领 BOSS<span class="tiny-switch"></span></div>
+                          <div class="preset"><span class="swatch" style="background:#6f8fa8"></span>保镖 GUARD<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#9b6cff"></span>邪教徒<span class="tiny-switch"></span></div>
+                          <div class="preset"><span class="swatch" style="background:#73c46b"></span>感染者<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#d7d7d7"></span>其他<span class="tiny-switch"></span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="screen" data-screen-panel="query">
+            <div class="query-wrap"><div class="query-window" style="position:relative">
+              <div class="query-head"><div class="query-logo"><svg class="icon"><use href="#i-search"/></svg></div><div class="query-title"><h1>物品 ID 查询工具</h1><p>按物品名称或 ID 查询 SPT 物品数据库</p></div><button class="icon-btn"><svg class="icon"><use href="#i-settings"/></svg></button><button class="icon-btn"><svg class="icon"><use href="#i-close"/></svg></button></div>
+              <div class="search-row"><div class="search-box"><svg class="icon"><use href="#i-search"/></svg><input value="电池" placeholder="输入物品名称或 ID"><span class="keycap">Enter</span></div><button class="btn primary"><svg class="icon"><use href="#i-search"/></svg>搜索</button></div>
+              <div class="table"><div class="table-head"><span>物品名称</span><span>物品 ID</span><span style="text-align:right">描述</span></div><div class="table-row"><span>可充电电池</span><span class="id mono">590a358486f77429692b2790</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row selected"><span>印制电路板</span><span class="id mono">590a3b0486f7743954552bdb</span><button class="info-btn active"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row"><span>一套工具</span><span class="id mono">590c2e118f77425357b6124</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row"><span>5 升丙烷罐</span><span class="id mono">59fafb5d86f774067a6f2084</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div></div>
+              <div class="query-foot"><span><strong>4 条结果</strong> · 先按名称匹配，再按 ID 匹配</span><span>查询范围：简体中文</span></div>
+              <div class="tooltip" style="right:58px;top:236px"><div class="tip-label">物品描述</div><p>电子产品的通用部件。是一种用于维护电子系统的重要资源。</p><div class="tip-foot"><svg class="icon"><use href="#i-info"/></svg>再次点击同一图标或按 Esc 关闭</div></div>
+            </div></div>
+          </div>
+
+          <div class="screen" data-screen-panel="settings">
+            <div class="query-wrap"><div class="settings-window">
+              <div class="settings-head"><div class="query-logo"><svg class="icon"><use href="#i-sliders"/></svg></div><h1>查询设置</h1><button class="icon-btn"><svg class="icon"><use href="#i-close"/></svg></button></div>
+              <div class="settings-body">
+                <div class="settings-item"><div class="copy"><strong>物品名称查询范围</strong><p>简体中文仅匹配中文名；多语言会检查 SPT 支持的全部语言名称。</p></div><select class="select"><option>简体中文</option><option>多语言</option></select></div>
+                <div class="settings-item"><div class="copy"><strong>即时搜索</strong><p>开启后禁用搜索键；输入非空白内容并失焦时自动查询。</p></div><span class="switch on"></span></div>
+                <div class="settings-note"><svg class="icon"><use href="#i-info"/></svg><span>设置会自动保存。查询结果仅在提交后整体替换，避免输入过程中闪烁。</span></div>
+              </div>
+            </div></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="variant-panel variant-b" data-variant-panel="b">
+      <div class="variant-head">
+        <div class="variant-title"><div class="variant-letter">B</div><div><h3>双栏聚焦 · Focus</h3><p>将母页导航常驻左侧，主区域只保留当前任务；适合页面多、需要频繁切换的用户。</p></div></div>
+        <div class="chips"><span class="chip accent">导航效率优先</span><span class="chip">结构清晰</span><span class="chip">应用感强</span><span class="chip">密度 中低</span></div>
+      </div>
+      <div class="screen-bar"><div class="screen-tabs" data-screen-tabs="b"><button class="active" data-screen="details">详细信息</button><button data-screen="enemy">敌人/队友标记</button><button data-screen="query">物品 ID 查询</button><button data-screen="settings">查询设置</button></div><span class="scale-note">900 × 560 / 1.5×</span></div>
+      <div class="stage"><div class="viewport" data-viewport><div class="mock">
+        <div class="screen active" data-screen-panel="details">
+          <div class="app nav-mode">
+            <aside class="side-nav"><div class="side-brand"><div class="rail-logo">C</div><div><strong>CAS</strong><small>VISION HELPER</small></div></div><div class="nav-label">通用</div><div class="nav-item active"><svg class="icon"><use href="#i-grid"/></svg>详细信息<span class="nav-badge">01</span></div><div class="nav-item"><svg class="icon"><use href="#i-search"/></svg>物品 ID 查询<span class="nav-badge">02</span></div><div class="nav-label">画面标记</div><div class="nav-item"><svg class="icon"><use href="#i-user"/></svg>敌人/队友<span class="nav-badge">03</span></div><div class="nav-item"><svg class="icon"><use href="#i-map"/></svg>地点标记<span class="nav-badge">04</span></div><div class="nav-item"><svg class="icon"><use href="#i-box"/></svg>物品标记<span class="nav-badge">05</span></div><div class="nav-label">辅助</div><div class="nav-item"><svg class="icon"><use href="#i-heart"/></svg>健康状态 HUD<span class="nav-badge">06</span></div><div class="side-foot">v0.4.2.5<br>由 CansolAqr_ 制作</div></aside>
+            <div class="main"><div class="topbar-mock"><div class="crumb"><strong>详细信息</strong></div><div class="top-actions"><span class="status-pill"><span class="dot"></span>运行中</span><button class="icon-btn"><svg class="icon"><use href="#i-close"/></svg></button></div></div><div class="content">
+              <div class="page-title"><div><h1>详细信息</h1><p>版本与通用设置</p></div><div class="title-icon"><svg class="icon"><use href="#i-info"/></svg></div></div>
+              <div class="tile-grid"><div class="tile"><label>目标版本</label><strong class="mono">SPT 5.0.0</strong><small>BEM 20261203</small></div><div class="tile"><label>模组版本</label><strong class="mono">v0.4.2.5</strong><small>当前已加载</small></div><div class="tile"><label>打包时间</label><strong class="mono">2027/01/01</strong><small>15:00:00</small></div></div>
+              <div class="card"><div class="card-head"><h2>通用设置</h2><span>按使用频率排序</span></div><div class="setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-power"/></svg></div><div class="setting-copy"><strong>启用模组</strong><small>开启全部视觉辅助功能</small></div><span class="keycap">F8</span><span class="switch on"></span></div><div class="setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-keyboard"/></svg></div><div class="setting-copy"><strong>配置页启用热键</strong><small>打开 / 关闭配置页</small></div><button class="btn ghost"><span class="keycap">F9</span></button></div><div class="setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-search"/></svg></div><div class="setting-copy"><strong>物品 ID 查询工具</strong><small>查询名称、ID 与物品描述</small></div><button class="btn primary"><svg class="icon"><use href="#i-search"/></svg>查询</button></div></div>
+              <div class="footer-mock"><span>作者：CansolAqr_</span><a>主页 URL ↗</a></div>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="screen" data-screen-panel="enemy">
+          <div class="app nav-mode">
+            <aside class="side-nav"><div class="side-brand"><div class="rail-logo">C</div><div><strong>CAS</strong><small>VISION HELPER</small></div></div><div class="nav-label">通用</div><div class="nav-item"><svg class="icon"><use href="#i-grid"/></svg>详细信息<span class="nav-badge">01</span></div><div class="nav-item"><svg class="icon"><use href="#i-search"/></svg>物品 ID 查询<span class="nav-badge">02</span></div><div class="nav-label">画面标记</div><div class="nav-item active"><svg class="icon"><use href="#i-user"/></svg>敌人/队友<span class="nav-badge">03</span></div><div class="nav-item"><svg class="icon"><use href="#i-map"/></svg>地点标记<span class="nav-badge">04</span></div><div class="nav-item"><svg class="icon"><use href="#i-box"/></svg>物品标记<span class="nav-badge">05</span></div><div class="nav-label">辅助</div><div class="nav-item"><svg class="icon"><use href="#i-heart"/></svg>健康状态 HUD<span class="nav-badge">06</span></div><div class="side-foot">v0.4.2.5<br>由 CansolAqr_ 制作</div></aside>
+            <div class="main"><div class="topbar-mock"><div class="crumb"><span>画面标记</span><svg class="icon" style="width:12px;height:12px"><use href="#i-chevron"/></svg><strong>敌人/队友标记</strong></div><div class="top-actions"><span class="status-pill"><span class="dot"></span>已启用</span><span class="keycap">F7</span></div></div><div class="content">
+              <div class="page-title"><div><h1>敌人/队友标记</h1><p>预览、规则与阵营预设</p></div><button class="btn ghost"><svg class="icon"><use href="#i-refresh"/></svg>刷新配置</button></div>
+              <div class="b-enemy-grid"><div class="preview-card"><div class="preview-stage"><div class="preview-grid"></div><div class="marker"><div class="marker-name">拾荒者 TEST <em>23m</em></div><div class="marker-body"></div></div></div><div class="preview-caption"><span>实时预览</span><span>标准标记</span></div><div class="mini-row"><span>启用标记</span><span class="switch on"></span></div><div class="mini-row"><span>遮挡剔除</span><span class="switch on"></span></div><div class="mini-row"><span>精确标记</span><span class="switch on"></span></div></div>
+              <div class="control-card"><div class="seg-tabs"><span class="active">常规</span><span>刷新策略</span><span>样式</span></div><div class="control-body"><div class="compact-row"><span class="label"><svg class="icon"><use href="#i-refresh"/></svg>刷新策略</span><select class="select"><option>始终</option></select></div><div class="compact-row"><span class="label"><svg class="icon"><use href="#i-bolt"/></svg>强制刷新热键</span><span class="keycap">F8</span></div><div class="compact-row"><span class="label"><svg class="icon"><use href="#i-eye"/></svg>刷新周期</span><span class="keycap">4 s</span></div><div class="preset-head"><strong>阵营预设</strong><span>14 项 · 支持搜索与批量</span></div><div class="b-presets">
+                <div class="preset"><span class="swatch" style="background:#58a6ff"></span>PMC USEC<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#ef5b5b"></span>PMC BEAR<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#e5b84b"></span>拾荒者<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#ef8a3c"></span>掠夺者<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#3d3f43"></span>黑色军团<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#e85b75"></span>游荡者<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#5ed6c2"></span>狙击手<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#e8c84b"></span>BTR<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#9aa0a6"></span>平民<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#b47cff"></span>首领<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#6f8fa8"></span>保镖<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#9b6cff"></span>邪教徒<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#73c46b"></span>感染者<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#d7d7d7"></span>其他<span class="tiny-switch"></span></div>
+              </div></div></div>
+            </div></div>
+          </div>
+        </div>
+        </div>
+
+        <div class="screen" data-screen-panel="query">
+          <div class="query-wrap"><div class="query-window" style="position:relative">
+            <div class="query-head"><div class="query-logo"><svg class="icon"><use href="#i-search"/></svg></div><div class="query-title"><h1>物品 ID 查询工具</h1><p>按物品名称或 ID 查询 SPT 物品数据库</p></div><button class="icon-btn"><svg class="icon"><use href="#i-settings"/></svg></button><button class="icon-btn"><svg class="icon"><use href="#i-close"/></svg></button></div>
+            <div class="search-row"><div class="search-box"><svg class="icon"><use href="#i-search"/></svg><input value="电池" placeholder="输入物品名称或 ID"><span class="keycap">Enter</span></div><button class="btn primary"><svg class="icon"><use href="#i-search"/></svg>搜索</button></div>
+            <div class="table"><div class="table-head"><span>物品名称</span><span>物品 ID</span><span style="text-align:right">描述</span></div><div class="table-row"><span>可充电电池</span><span class="id mono">590a358486f77429692b2790</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row selected"><span>印制电路板</span><span class="id mono">590a3b0486f7743954552bdb</span><button class="info-btn active"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row"><span>一套工具</span><span class="id mono">590c2e118f77425357b6124</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row"><span>5 升丙烷罐</span><span class="id mono">59fafb5d86f774067a6f2084</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div></div>
+            <div class="query-foot"><span><strong>4 条结果</strong> · 名称优先，ID 次之</span><span>简体中文</span></div>
+            <div class="tooltip" style="right:70px;top:238px"><div class="tip-label">物品描述</div><p>电子产品的通用部件。是一种用于维护电子系统的重要资源。</p><div class="tip-foot"><svg class="icon"><use href="#i-info"/></svg>再次点击关闭</div></div>
+          </div></div>
+        </div>
+
+        <div class="screen" data-screen-panel="settings">
+          <div class="query-wrap"><div class="settings-window">
+            <div class="settings-head"><div class="query-logo"><svg class="icon"><use href="#i-sliders"/></svg></div><h1>查询设置</h1><button class="icon-btn"><svg class="icon"><use href="#i-close"/></svg></button></div>
+            <div class="settings-body"><div class="settings-item"><div class="copy"><strong>物品名称查询范围</strong><p>选择仅匹配简体中文，或检查 SPT 支持的全部语言。</p></div><select class="select"><option>简体中文</option><option>多语言</option></select></div><div class="settings-item"><div class="copy"><strong>即时搜索</strong><p>开启后禁用搜索键；非空输入失焦时自动查询。</p></div><span class="switch on"></span></div><div class="settings-note"><svg class="icon"><use href="#i-info"/></svg><span>查询设置与配置页共享保存策略，不产生第二套状态。</span></div></div>
+          </div></div>
+        </div>
+      </div></div></div>
+    </div>
+
+    <div class="variant-panel variant-c" data-variant-panel="c">
+      <div class="variant-head">
+        <div class="variant-title"><div class="variant-letter">C</div><div><h3>战术低干扰 · Field</h3><p>压缩装饰、强化数据与状态，以更密集的双列布局换取战斗中快速定位和确认。</p></div></div>
+        <div class="chips"><span class="chip accent">高效率</span><span class="chip">低视觉噪声</span><span class="chip">HUD 气质</span><span class="chip">密度 高</span></div>
+      </div>
+      <div class="screen-bar"><div class="screen-tabs" data-screen-tabs="c"><button class="active" data-screen="details">详细信息</button><button data-screen="enemy">敌人/队友标记</button><button data-screen="query">物品 ID 查询</button><button data-screen="settings">查询设置</button></div><span class="scale-note">900 × 560 / 1.5×</span></div>
+      <div class="stage"><div class="viewport" data-viewport><div class="mock">
+        <div class="screen active" data-screen-panel="details">
+          <div class="app">
+            <aside class="rail"><div class="rail-logo">C</div><button class="rail-btn active"><svg class="icon"><use href="#i-grid"/></svg></button><button class="rail-btn"><svg class="icon"><use href="#i-target"/></svg></button><button class="rail-btn"><svg class="icon"><use href="#i-heart"/></svg></button><div class="rail-spacer"></div><button class="rail-btn"><svg class="icon"><use href="#i-close"/></svg></button></aside>
+            <div class="main"><div class="topbar-mock"><div class="crumb"><strong>详细信息</strong><span>/ GENERAL</span></div><div class="top-actions"><span class="status-pill"><span class="dot"></span>ONLINE</span><span class="keycap">F9</span></div></div><div class="content">
+              <div class="page-title"><div><h1>详细信息</h1><p>系统信息与通用控制</p></div><div class="title-icon"><svg class="icon"><use href="#i-sliders"/></svg></div></div>
+              <div class="c-meta"><div class="c-meta-item"><label>目标版本</label><strong class="mono">SPT-5.0.0-BEM-20261203</strong></div><div class="c-meta-item"><label>模组版本</label><strong class="mono">0.4.2.5</strong></div><div class="c-meta-item"><label>打包时间</label><strong class="mono">2027/01/01 15:00</strong></div></div>
+              <div class="c-detail-grid"><div class="card"><div class="card-head"><h2>通用控制</h2><span>03 ITEMS</span></div><div class="setting-row c-setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-power"/></svg></div><div class="setting-copy"><strong>启用模组</strong><small>全部视觉辅助功能</small></div><span class="keycap">F8</span><span class="switch on"></span></div><div class="setting-row c-setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-keyboard"/></svg></div><div class="setting-copy"><strong>配置页启用热键</strong><small>打开 / 关闭配置页</small></div><button class="btn ghost"><span class="keycap">F9</span></button></div><div class="setting-row c-setting-row"><div class="setting-icon"><svg class="icon"><use href="#i-search"/></svg></div><div class="setting-copy"><strong>物品 ID 查询工具</strong><small>SPT 物品数据库</small></div><button class="btn primary"><svg class="icon"><use href="#i-search"/></svg>查询</button></div></div>
+              <div class="side-stack"><div class="status-card c-status-card"><div class="label">Module Status</div><div class="big">ACTIVE</div><p>3 个模块在线</p><div class="status-rows"><div class="status-line"><span>标记</span><strong>3 / 3</strong></div><div class="status-line"><span>HUD</span><strong>ON</strong></div><div class="status-line"><span>热键</span><strong class="mono">F9</strong></div></div></div><div class="card" style="padding:12px"><div class="status-line"><span>数据库</span><strong>已连接</strong></div><div class="status-line"><span>作者</span><strong>CansolAqr_</strong></div></div></div></div>
+              <div class="footer-mock"><span>CAS VisionHelper · 0.4.2.5</span><a>作者主页 ↗</a></div>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="screen" data-screen-panel="enemy">
+          <div class="app">
+            <aside class="rail"><div class="rail-logo">C</div><button class="rail-btn"><svg class="icon"><use href="#i-grid"/></svg></button><button class="rail-btn active"><svg class="icon"><use href="#i-target"/></svg></button><button class="rail-btn"><svg class="icon"><use href="#i-heart"/></svg></button><div class="rail-spacer"></div><button class="rail-btn"><svg class="icon"><use href="#i-close"/></svg></button></aside>
+            <div class="main"><div class="topbar-mock"><div class="crumb"><span>画面标记</span><strong>/ 敌人与队友</strong></div><div class="top-actions"><span class="status-pill"><span class="dot"></span>ENABLED</span><span class="keycap">F7</span></div></div><div class="content">
+              <div class="page-title"><div><h1>敌人/队友标记</h1><p>实时预览与高密度配置</p></div><button class="btn ghost"><svg class="icon"><use href="#i-refresh"/></svg>刷新</button></div>
+              <div class="c-enemy-grid"><div class="preview-card"><div class="preview-stage"><div class="preview-grid"></div><div class="marker"><div class="marker-name">拾荒者 TEST <em>23m</em></div><div class="marker-body"></div></div></div><div class="preview-caption"><span>LIVE PREVIEW</span><span>23m</span></div><div class="mini-row"><span>启用标记</span><span class="switch on"></span></div><div class="mini-row"><span>遮挡剔除</span><span class="switch on"></span></div><div class="mini-row"><span>标记距离</span><span class="keycap">400</span></div><div class="mini-row"><span>精确标记</span><span class="switch on"></span></div></div>
+              <div class="control-card"><div class="seg-tabs"><span class="active">常规</span><span>刷新</span><span>样式</span></div><div class="control-body c-control-body"><div class="compact-row"><span class="label">刷新策略</span><select class="select"><option>始终</option></select></div><div class="compact-row"><span class="label">强制刷新</span><span class="keycap">F8</span></div><div class="compact-row"><span class="label">刷新周期</span><span class="keycap">4s</span></div><div class="compact-row"><span class="label">刷新追踪</span><span class="switch on"></span></div><div class="c-presets"><div class="preset-head"><strong>阵营预设</strong><span>14 / 14</span></div><div class="preset-grid c-preset-grid">
+                <div class="preset"><span class="swatch" style="background:#58a6ff"></span>USEC<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#ef5b5b"></span>BEAR<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#e5b84b"></span>SCAV<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#ef8a3c"></span>RAIDER<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#3d3f43"></span>BLACK DIV<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#e85b75"></span>ROGUE<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#5ed6c2"></span>MARKSMAN<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#e8c84b"></span>BTR<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#9aa0a6"></span>CIVILIAN<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#b47cff"></span>BOSS<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#6f8fa8"></span>GUARD<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#9b6cff"></span>CULTIST<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#73c46b"></span>INFECTED<span class="tiny-switch"></span></div><div class="preset"><span class="swatch" style="background:#d7d7d7"></span>OTHER<span class="tiny-switch"></span></div>
+              </div></div></div></div>
+            </div></div>
+          </div>
+        </div>
+        </div>
+
+        <div class="screen" data-screen-panel="query">
+          <div class="query-wrap"><div class="query-window c-query-window" style="position:relative">
+            <div class="query-head"><div class="query-logo"><svg class="icon"><use href="#i-search"/></svg></div><div class="query-title"><h1>物品 ID 查询工具</h1><p>SPT DATABASE / NAME → ID</p></div><button class="icon-btn"><svg class="icon"><use href="#i-settings"/></svg></button><button class="icon-btn"><svg class="icon"><use href="#i-close"/></svg></button></div>
+            <div class="search-row"><div class="search-box"><svg class="icon"><use href="#i-search"/></svg><input value="电池" placeholder="名称 / ID"><span class="keycap">Enter</span></div><button class="btn primary"><svg class="icon"><use href="#i-search"/></svg>搜索</button></div>
+            <div class="table"><div class="table-head"><span>物品名称</span><span>物品 ID</span><span style="text-align:right">描述</span></div><div class="table-row"><span>可充电电池</span><span class="id mono">590a358486f77429692b2790</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row selected"><span>印制电路板</span><span class="id mono">590a3b0486f7743954552bdb</span><button class="info-btn active"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row"><span>一套工具</span><span class="id mono">590c2e118f77425357b6124</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div><div class="table-row"><span>5 升丙烷罐</span><span class="id mono">59fafb5d86f774067a6f2084</span><button class="info-btn"><svg class="icon"><use href="#i-info"/></svg></button></div></div>
+            <div class="query-foot"><span><strong>4 RESULTS</strong> · NAME FIRST / ID SECOND</span><span>ZH-CN</span></div>
+            <div class="tooltip" style="right:64px;top:236px"><div class="tip-label">物品描述</div><p>电子产品的通用部件。是一种用于维护电子系统的重要资源。</p><div class="tip-foot"><svg class="icon"><use href="#i-info"/></svg>再次点击或 Esc 关闭</div></div>
+          </div></div>
+        </div>
+
+        <div class="screen" data-screen-panel="settings">
+          <div class="query-wrap"><div class="settings-window">
+            <div class="settings-head"><div class="query-logo"><svg class="icon"><use href="#i-sliders"/></svg></div><h1>查询设置</h1><button class="icon-btn"><svg class="icon"><use href="#i-close"/></svg></button></div>
+            <div class="settings-body"><div class="settings-item"><div class="copy"><strong>名称查询范围</strong><p>简体中文 / 多语言</p></div><select class="select"><option>简体中文</option><option>多语言</option></select></div><div class="settings-item"><div class="copy"><strong>即时搜索</strong><p>非空输入失焦后自动提交</p></div><span class="switch on"></span></div><div class="settings-note"><svg class="icon"><use href="#i-info"/></svg><span>自动保存 · 输入时不替换结果</span></div></div>
+          </div></div>
+        </div>
+      </div></div></div>
+    </div>
+  </section>
+
+  <section class="section" id="compare">
+    <div class="section-head"><div><div class="kicker">03 / COMPARE</div><h2>方案对比与选择</h2><p>如果只选一套，选 A；如果团队愿意改导航结构，可选 B；如果核心用户是高频进阶玩家，可选 C。</p></div></div>
+    <table class="compare-table">
+      <thead><tr><th>维度</th><th>A · 精密控制台</th><th>B · 双栏聚焦</th><th>C · 战术低干扰</th></tr></thead>
+      <tbody>
+        <tr><td>核心优势</td><td class="best">品牌延续、迁移成本低、层次均衡</td><td>母页切换最快，页面结构最清晰</td><td>单位面积信息量最高，适合熟练用户</td></tr>
+        <tr><td>长配置页</td><td>页内分区 + 预设网格</td><td>左侧母页 + 右侧分区</td><td>双列密排 + 预设网格</td></tr>
+        <tr><td>视觉风险</td><td>需避免“卡片化”回潮</td><td>214px 导航压缩内容宽度</td><td>小字号与密度可能影响可读性</td></tr>
+        <tr><td>实现成本</td><td class="best">低—中</td><td>中</td><td>中</td></tr>
+        <tr><td>推荐用途</td><td class="best">默认版本 / 全量用户</td><td>页面继续扩展时</td><td>可选“紧凑模式”</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="section" id="tokens">
+    <div class="section-head"><div><div class="kicker">04 / DESIGN TOKENS</div><h2>共享规范：曲率、色彩、字体与状态</h2><p>三套方案共享同一套形状与状态语言，只在导航结构和密度上分化。</p></div></div>
+    <div class="token-grid">
+      <article class="token-card wide"><h3>连续曲率分级</h3><div class="shape-compare"><div class="shape-sample round"><div class="box">普通<br>圆角</div></div><div class="shape-sample squircle"><div class="box">连续曲率<br>Squircle</div></div></div><p style="color:var(--muted);font-size:12px;margin:14px 0 0">大面板使用 n≈4.2 的超椭圆；按钮 / 输入框 n≈3.6；小色块 n≈3.0。开关轨道仍使用 stadium（半圆端点），因为它是状态语义，不是容器。</p></article>
+      <article class="token-card"><h3>推荐色板 · A</h3><div class="swatches"><div class="swatch-item"><div class="swatch-color" style="background:#0b0e11"></div>Canvas</div><div class="swatch-item"><div class="swatch-color" style="background:#13181d"></div>Surface</div><div class="swatch-item"><div class="swatch-color" style="background:#293139"></div>Border</div><div class="swatch-item"><div class="swatch-color" style="background:#b7e36a"></div>Accent</div><div class="swatch-item"><div class="swatch-color" style="background:#f2f5f7"></div>Text</div><div class="swatch-item"><div class="swatch-color" style="background:#98a3ad"></div>Muted</div><div class="swatch-item"><div class="swatch-color" style="background:#ef6b6b"></div>Danger</div><div class="swatch-item"><div class="swatch-color" style="background:#f0b35a"></div>Warning</div></div></article>
+      <article class="token-card"><h3>圆角令牌</h3><div class="radius-demo"><div class="radius-box" style="--r:6px">6</div><div class="radius-box" style="--r:10px">10</div><div class="radius-box" style="--r:16px">16</div><div class="radius-box" style="--r:22px">22</div></div><p style="color:var(--muted);font-size:11px;margin:12px 0 0">6 色块 / 10 按钮 / 16 卡片 / 22 窗口。小控件不再套用窗口级大圆角。</p></article>
+      <article class="token-card"><h3>字体层级</h3><div class="type-row"><strong style="font-size:24px">页面标题</strong><span>24 / 800</span></div><div class="type-row"><strong style="font-size:16px">分区标题</strong><span>16 / 750</span></div><div class="type-row"><strong style="font-size:13px">设置项</strong><span>13 / 700</span></div><div class="type-row"><span>正文 / 辅助</span><span>12 / 400</span></div><div class="type-row"><span class="mono">物品 ID</span><span>11 / Mono</span></div></article>
+      <article class="token-card"><h3>间距与密度</h3><div class="type-row"><strong>基础栅格</strong><span>4 / 8 / 12 / 16 / 24</span></div><div class="type-row"><strong>内容边距</strong><span>24</span></div><div class="type-row"><strong>设置行高</strong><span>56–64</span></div><div class="type-row"><strong>表格行高</strong><span>44–48</span></div><div class="type-row"><strong>最小可读字号</strong><span>11–12</span></div></article>
+      <article class="token-card"><h3>交互状态</h3><div class="type-row"><strong>Hover</strong><span>表面 +2% 白</span></div><div class="type-row"><strong>Pressed</strong><span>强调色 16%</span></div><div class="type-row"><strong>Focus</strong><span>2px 外环 + 3px 柔光</span></div><div class="type-row"><strong>Disabled</strong><span>45% 不透明度</span></div><div class="type-row"><strong>Danger</strong><span>仅用于破坏性操作</span></div></article>
+      <article class="token-card wide"><h3>实现提示</h3><pre><code>/* 首选：原生连续曲率 */
+.panel {
+  border-radius: var(--radius-16);
+  corner-shape: squircle;
+}
+
+/* 回退：SVG / 超椭圆 mask 或预生成路径 */
+/* 阴影与 focus ring 放在未裁剪的外层，避免被 mask 切掉 */</code></pre></article>
+    </div>
+  </section>
+
+  <section class="section" id="pages">
+    <div class="section-head"><div><div class="kicker">05 / PAGE MAP</div><h2>全站页面改造清单</h2><p>不只美化示例页；每一类页面都给出明确的布局与交互调整。</p></div></div>
+    <div class="map-grid">
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-info"/></svg></div><div><h3>详细信息</h3><p>版本信息压缩为一条摘要；移除测试功能；设置固定为“启用模组 → 配置热键 → 物品查询”三项；右侧显示模块状态与作者入口。</p><span class="route">DETAILS → SUMMARY + SETTINGS + STATUS</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-target"/></svg></div><div><h3>画面标记母页</h3><p>三张入口卡保留，但增加当前启用数量与热键；卡片只承担导航，不再重复描述全部功能。</p><span class="route">HOME → 3 ENTRIES + LIVE STATUS</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-heart"/></svg></div><div><h3>健康状态 HUD</h3><p>预览区与设置区左右分栏；预设改为可选择的卡片组；位置配置使用明确的主按钮，不再埋在长页面底部。</p><span class="route">HEALTH → PREVIEW + PRESETS + POSITION</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-user"/></svg></div><div><h3>敌人 / 队友标记</h3><p>页内分区导航；预览可折叠；14 阵营改为可搜索网格；标记与尸体开关合并为同一阵营行，消除双重列表。</p><span class="route">ENEMY → PREVIEW + TABS + FACTION MATRIX</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-map"/></svg></div><div><h3>地点标记</h3><p>按“任务 / 撤离 / 转移 / 路径点”分组；锁定项显示锁图标与原因；距离与遮挡设置收进高级分组。</p><span class="route">PLACE → GROUPED PRESETS + ADVANCED</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-box"/></svg></div><div><h3>物品标记</h3><p>类别使用 tab 或分段控件；自定义物品入口提升为明显按钮；不可用类别保留但说明原因，不再只置灰。</p><span class="route">ITEM → CATEGORY TABS + CUSTOM ENTRY</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-layers"/></svg></div><div><h3>自定义物品 / 新建弹窗</h3><p>列表改为主从结构；删除增加二次确认；底部排序与搜索常驻；36 色板保持 12 × 3，并增加当前色与最近使用。</p><span class="route">CUSTOM → MASTER/DETAIL + STICKY TOOLBAR</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-search"/></svg></div><div><h3>物品 ID 查询</h3><p>名称优先、ID 次之；ID 使用等宽字体；支持 Enter、Esc、清空与结果计数；tooltip 单例显示并做边界翻转。</p><span class="route">QUERY → SEARCH + TABLE + POPOVER</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-sliders"/></svg></div><div><h3>查询设置</h3><p>两项设置使用“标题 + 说明 + 控件”的统一结构；即时搜索开启时明确禁用搜索键，并说明失焦提交规则。</p><span class="route">SETTINGS → SCOPE + INSTANT SEARCH</span></div></article>
+      <article class="map-item"><div class="map-icon"><svg class="icon"><use href="#i-map"/></svg></div><div><h3>配置显示位置</h3><p>浮动工具条分组为“关闭 / 完成 / 撤销”；增加安全区、吸附参考线与方向键微调；HUD 示例保持连续曲率。</p><span class="route">POSITION → FLOATING BAR + SAFE AREA</span></div></article>
+    </div>
+  </section>
+
+  <section class="section" id="interaction">
+    <div class="section-head"><div><div class="kicker">06 / INTERACTION</div><h2>查询工具与连续曲率的细化规则</h2><p>这两部分是本轮最容易被“看起来差不多”掩盖，却最影响实际体验的地方。</p></div></div>
+    <div class="priority-grid">
+      <article class="priority"><div class="p-label">QUERY / 01</div><h3>搜索与结果</h3><ul><li>Enter 提交；Esc 清空或关闭浮层</li><li>每次提交整体替换结果，保留查询词</li><li>空结果给出“检查名称 / ID / 语言范围”</li><li>加载态使用骨架行，不使用整窗遮罩</li><li>失败态保留上一次结果与重试按钮</li></ul></article>
+      <article class="priority"><div class="p-label">QUERY / 02</div><h3>描述浮层</h3><ul><li>同一时刻只允许一个 tooltip</li><li>点击同一 ⓘ 关闭，点击外部关闭</li><li>靠近右 / 下边界时自动翻转</li><li>最大宽度 320px，正文不超过 4 行</li><li>长描述允许内部滚动或展开全文</li></ul></article>
+      <article class="priority"><div class="p-label">SHAPE / 03</div><h3>连续曲率</h3><ul><li>按控件语义分级，不统一放大圆角</li><li>窗口 22 / 卡片 16 / 按钮 10 / 色块 6</li><li>焦点环放在 mask 外层</li><li>1.5× 缩放下路径边缘保持平滑</li><li>不支持时回退到超椭圆 SVG 路径</li></ul></article>
+    </div>
+    <div class="checks"><div class="check"><svg class="icon"><use href="#i-check"/></svg>900 × 560 无横向滚动</div><div class="check"><svg class="icon"><use href="#i-check"/></svg>1350 × 840 输出保持清晰</div><div class="check"><svg class="icon"><use href="#i-check"/></svg>正文对比度 ≥ 4.5:1</div><div class="check"><svg class="icon"><use href="#i-check"/></svg>键盘可完成查询全流程</div></div>
+  </section>
+
+  <section class="section" id="roadmap">
+    <div class="section-head"><div><div class="kicker">07 / ROLLOUT</div><h2>落地顺序</h2><p>先建立令牌与外壳，再改造高频页面，最后补齐边缘状态，避免一次性重做导致回归风险。</p></div></div>
+    <div class="priority-grid">
+      <article class="priority"><div class="p-label">P0</div><h3>基础与关键路径</h3><ul><li>颜色 / 字体 / 间距 / 曲率令牌</li><li>侧栏、页头、卡片、按钮、开关</li><li>详细信息页</li><li>物品 ID 查询与设置</li></ul></article>
+      <article class="priority"><div class="p-label">P1</div><h3>高频配置页</h3><ul><li>敌人 / 队友标记</li><li>地点标记</li><li>物品标记</li><li>健康状态 HUD</li></ul></article>
+      <article class="priority"><div class="p-label">P2</div><h3>弹窗与边缘状态</h3><ul><li>自定义物品主从列表</li><li>新建 / 颜色弹窗</li><li>位置编辑器</li><li>空态、错误态、焦点与动效</li></ul></article>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="final-rec"><div><h2>最终建议</h2><p>以 <strong>A · 精密控制台</strong> 作为默认方案：保留 CAS 品牌与现有导航习惯，用摘要条、状态侧栏和页内分区解决层级问题；把 B 的左侧母页导航作为后续页面扩展选项，把 C 的紧凑密度作为“高密度模式”。这样既能在本轮明显提升质量，也不会把改版风险一次性拉满。</p></div><div class="stamp"><strong>A+</strong><span>RECOMMENDED</span></div></div>
+    <div class="foot"><span>CAS VisionHelper · UI Optimization Proposal V3</span><span>基于 0.4.2.5 示意图与需求记录</span></div>
+  </section>
+</main>
+
+<script>
+  const variantButtons = document.querySelectorAll('[data-variant-tab]');
+  const panels = document.querySelectorAll('[data-variant-panel]');
+  function setVariant(id){
+    variantButtons.forEach(b=>b.classList.toggle('active',b.dataset.variantTab===id));
+    panels.forEach(p=>p.classList.toggle('active',p.dataset.variantPanel===id));
+    requestAnimationFrame(fitAll);
+  }
+  variantButtons.forEach(btn=>btn.addEventListener('click',()=>setVariant(btn.dataset.variantTab)));
+
+  document.querySelectorAll('[data-screen-tabs]').forEach(group=>{
+    const panel = group.closest('[data-variant-panel]');
+    group.querySelectorAll('button').forEach(btn=>{
+      btn.addEventListener('click',()=>{
+        group.querySelectorAll('button').forEach(b=>b.classList.toggle('active',b===btn));
+        panel.querySelectorAll('[data-screen-panel]').forEach(s=>s.classList.toggle('active',s.dataset.screenPanel===btn.dataset.screen));
+      });
+    });
+  });
+
+  function fitViewport(v){
+    const scale = v.clientWidth / 900;
+    v.style.setProperty('--scale', scale);
+    const mock = v.querySelector('.mock');
+    if(mock) mock.style.setProperty('--scale', scale);
+  }
+  function fitAll(){ document.querySelectorAll('[data-viewport]').forEach(fitViewport); }
+  const ro = new ResizeObserver(entries=>entries.forEach(e=>fitViewport(e.target)));
+  document.querySelectorAll('[data-viewport]').forEach(v=>ro.observe(v));
+  window.addEventListener('load',fitAll);
+  fitAll();
+</script>
+</body>
+</html>

@@ -106,36 +106,31 @@ namespace CAS.VisionHelper.Client
 
         // ------------------------------------------------------------------ 自定义物品配置
 
+        private static string _customDeleteId;
+        private static float _customDeleteUntil;
+
         private static void DrawItemCustomPage()
         {
-            float x = _window.x + ContentX;
-            float y = _window.y;
-
-            GUI.DrawTexture(new Rect(x, y + U(26f), U(32f), U(32f)), UiTextures.FromResource("box.png"));
-            GUI.Label(new Rect(x + U(42f), y + U(24f), U(620f), U(34f)), "自定义物品配置",
-                Style(UInt(22f), TextPrimary, FontStyle.Bold));
-            GUI.Label(new Rect(x + U(44f), y + U(58f), U(560f), U(20f)), "配置自定义物品标记",
-                Style(UInt(11f), TextSecondary));
-
             ItemPageConfig config = ItemPageConfig.Current;
+            int count = CustomItemStore.Current.Items != null ? CustomItemStore.Current.Items.Count : 0;
 
-            // 列表区域：底部工具条贴窗口底，列表自动撑满剩余空间
-            float barY = _window.y + H - U(52f);
-            float listTop = y + U(96f);
-            float listBottom = barY - U(18f);
-            var listRect = new Rect(x, listTop, W - ContentX - RightPad, listBottom - listTop);
-
-            GUI.color = C(Color.white);
-            GUI.DrawTexture(listRect, UiTextures.RoundedColor((int)listRect.width, (int)listRect.height,
-                UInt(8f), new Color(1f, 1f, 1f, 0.03f)));
+            DrawTopBar("画面标记", "自定义物品配置", count + " 个物品", count > 0);
+            float x = DsContentX;
+            float y = DrawPageTitle("自定义物品配置", "增删自定义标记物品，配置颜色与显示开关", "box.png", false);
+            float windowBottom = _window.y + H - U(18f);
+            float barH = U(32f);
+            float barY = windowBottom - barH;
+            float listBottom = barY - U(10f);
+            float listH = Mathf.Max(U(120f), listBottom - y);
+            var listRect = new Rect(x, y, DsContentW, listH);
+            DsCard(listRect, 14f, PanelBg, Divider, NCard);
 
             DrawCustomItemList(listRect, config);
 
-            // 排序 + 搜索（贴底）
-            GUI.Label(new Rect(x, barY, U(84f), U(26f)), "排序方式", Style(UInt(11f), TextSecondary));
-
-            Dropdown(new Rect(x + U(96f), barY, U(170f), U(26f)), "itemSort",
-                NormalizeSortMode(config.SortMode), ItemPageConfig.SortModes,
+            // 底部工具条：排序 + 搜索 + 新建
+            DsLabel(x, barY, U(56f), barH, "排序方式", 10f, TextSecondary);
+            Dropdown(new Rect(x + U(62f), barY, U(150f), barH), "itemSort", NormalizeSortMode(config.SortMode),
+                ItemPageConfig.SortModes,
                 v =>
                 {
                     string oldMode = config.SortMode;
@@ -144,44 +139,36 @@ namespace CAS.VisionHelper.Client
                         config.SortMode = oldMode;
                         config.Save();
                     });
-
                     config.SortMode = NormalizeSortMode(v);
                     config.Save();
                 },
                 null, true);
 
-            var searchRect = new Rect(x + U(290f), barY, U(300f), U(26f));
-            GUI.color = C(Color.white);
-            GUI.DrawTexture(searchRect, UiTextures.RoundedColor((int)searchRect.width, (int)searchRect.height,
-                UInt(5f), ControBg));
-            GUI.color = C(Color.white);
+            float searchX = x + U(226f);
+            float searchW = DsContentW - U(226f) - U(30f) - U(8f) - U(8f) - U(76f);
+            var searchRect = new Rect(searchX, barY, searchW, barH);
+            string typed = DsSearchField(searchRect, "cas_item_search", _itemSearch, "搜索名称或 ID");
+            if (!string.Equals(typed, _itemSearch, StringComparison.Ordinal))
+            {
+                _itemSearch = typed;
+            }
 
-            GUI.SetNextControlName("cas_item_search");
-            _itemSearch = GUI.TextField(
-                new Rect(searchRect.x + U(8f), searchRect.y + U(2f), searchRect.width - U(16f), searchRect.height - U(4f)),
-                _itemSearch ?? string.Empty, Style(UInt(11f), TextSecondary));
-
-            var searchButton = new Rect(searchRect.xMax + U(10f), barY, U(26f), U(26f));
-            var addButton = new Rect(searchButton.xMax + U(10f), barY, U(26f), U(26f));
-
-            GUI.DrawTexture(searchButton, UiTextures.RoundedColor((int)searchButton.width, (int)searchButton.height,
-                UInt(5f), ControBg));
-            GUI.DrawTexture(new Rect(searchButton.center.x - U(8f), searchButton.center.y - U(8f), U(16f), U(16f)),
-                UiTextures.FromResource("search.png"));
-
-            GUI.DrawTexture(addButton, UiTextures.RoundedColor((int)addButton.width, (int)addButton.height,
-                UInt(5f), ControBg));
-            GUI.DrawTexture(new Rect(addButton.center.x - U(8f), addButton.center.y - U(8f), U(16f), U(16f)),
-                UiTextures.FromResource("plus.png"));
-
-            if (!_inputBlocked && !_closing && GUI.Button(searchButton, GUIContent.none, GUIStyle.none))
+            bool searchEnter = Event.current != null && Event.current.type == EventType.KeyDown
+                               && (Event.current.keyCode == KeyCode.Return || Event.current.keyCode == KeyCode.KeypadEnter)
+                               && GUI.GetNameOfFocusedControl() == "cas_item_search";
+            var searchButton = new Rect(searchRect.xMax + U(8f), barY, U(30f), barH);
+            if (DsIconButton(searchButton, "search.png", 9f, false, false, 0.50f, "搜索（Enter）") || searchEnter)
             {
                 _customFilter = (_itemSearch ?? string.Empty).Trim();
                 _customScroll = 0f;
-                VisionHelperPlugin.Logger?.LogInfo("[界面] 搜索自定义物品：" + _customFilter);
+                if (searchEnter && Event.current != null)
+                {
+                    Event.current.Use();
+                }
             }
 
-            if (!_inputBlocked && !_closing && GUI.Button(addButton, GUIContent.none, GUIStyle.none))
+            var addButton = new Rect(searchButton.xMax + U(8f), barY, U(76f), barH);
+            if (DsButton(addButton, "新建", true, _closing || _inputBlocked, "plus.png", 9f))
             {
                 OpenAddItemModal();
             }
@@ -215,13 +202,29 @@ namespace CAS.VisionHelper.Client
 
             if (items.Count == 0)
             {
-                GUI.Label(new Rect(listRect.x + U(16f), listRect.center.y - U(10f), listRect.width - U(32f), U(20f)),
-                    query.Length > 0 ? "没有匹配的自定义物品" : "暂无自定义物品",
-                    Style(UInt(12f), TextSecondary, FontStyle.Normal, TextAnchor.MiddleCenter));
+                float cx = listRect.x + listRect.width * 0.5f;
+                float cy = listRect.center.y;
+                var icon = new Rect(cx - U(22f), cy - U(52f), U(44f), U(44f));
+                DsIconBadge(icon, "box.png", AccentSoft, Accent, 13f, NControl, 0.50f);
+                DsLabel(listRect.x, cy - U(2f), listRect.width, U(20f),
+                    query.Length > 0 ? "没有匹配的自定义物品" : "暂无自定义物品", 12f, TextPrimary, true,
+                    TextAnchor.MiddleCenter);
+                DsLabel(listRect.x, cy + U(22f), listRect.width, U(18f),
+                    query.Length > 0 ? "尝试修改搜索关键字。" : "点击「新建」添加需要单独标记的物品。", 10f,
+                    TextSecondary, false, TextAnchor.MiddleCenter);
+                if (query.Length == 0)
+                {
+                    var btn = new Rect(cx - U(80f), cy + U(52f), U(160f), U(32f));
+                    if (DsButton(btn, "新建自定义物品", true, _closing || _inputBlocked, "plus.png", 10f))
+                    {
+                        OpenAddItemModal();
+                    }
+                }
+
                 return;
             }
 
-            float rowH = U(52f);
+            float rowH = U(56f);
             float contentHeight = items.Count * rowH;
             float maxScroll = Mathf.Max(0f, contentHeight - listRect.height);
 
@@ -234,112 +237,133 @@ namespace CAS.VisionHelper.Client
 
             _customScroll = Mathf.Clamp(_customScroll, 0f, maxScroll);
 
-            GUI.BeginGroup(listRect);
+            float viewPadX = U(1f);
+            float viewW = listRect.width - viewPadX * 2f;
+            float viewH = listRect.height - U(2f);
+            var viewport = new Rect(listRect.x + viewPadX, listRect.y + U(1f), viewW, viewH);
+            Vector2 mouseGroup = e != null ? e.mousePosition - new Vector2(viewport.x, viewport.y) : new Vector2(-1f, -1f);
 
-            for (int i = 0; i < items.Count; i++)
+            GUI.BeginGroup(viewport);
+            try
             {
-                CustomItemStore.CustomItem item = items[i];
-                float rowY = i * rowH - _customScroll;
-                if (rowY + rowH < 0f || rowY > listRect.height)
+                for (int i = 0; i < items.Count; i++)
                 {
-                    continue;
-                }
-
-                var row = new Rect(0f, rowY, listRect.width, rowH);
-
-                GUI.color = C(Color.white);
-                GUI.DrawTexture(new Rect(U(10f), rowY + U(8f), U(32f), U(32f)),
-                    UiTextures.RoundedColor(UInt(32f), UInt(32f), UInt(4f), BadgeBg));
-
-                GUI.DrawTexture(new Rect(U(16f), rowY + U(14f), U(20f), U(20f)), UiTextures.FromResource("box.png"));
-
-
-                GUI.Label(new Rect(U(52f), rowY + U(6f), row.width - U(140f), U(20f)),
-                    string.IsNullOrEmpty(item.Name) ? item.Id : item.Name, Style(UInt(13f), TextPrimary));
-                GUI.Label(new Rect(U(52f), rowY + U(26f), row.width - U(140f), U(16f)),
-                    "ID: " + item.Id, Style(UInt(9f), TextSecondary));
-
-                // 右侧：删除 × / 颜色格 / 显示开关
-                float toggleW = U(40f);
-                var track = new Rect(row.width - U(14f) - toggleW, rowY + (rowH - U(22f)) * 0.5f, toggleW, U(22f));
-                var swatch = new Rect(track.x - U(10f) - U(24f), rowY + (rowH - U(24f)) * 0.5f, U(24f), U(24f));
-                var deleteRect = new Rect(swatch.x - U(10f) - U(18f), rowY + (rowH - U(18f)) * 0.5f, U(18f), U(18f));
-
-                GUI.DrawTexture(new Rect(deleteRect.center.x - U(7f), deleteRect.center.y - U(7f), U(14f), U(14f)),
-                    UiTextures.IconClose());
-                if (GUI.Button(deleteRect, GUIContent.none, GUIStyle.none))
-                {
-                    List<CustomItemStore.CustomItem> store = CustomItemStore.Current.Items;
-                    int index = store.IndexOf(item);
-                    store.Remove(item);
-                    CustomItemStore.Current.Save();
-
-                    RecordUndo(() =>
+                    CustomItemStore.CustomItem item = items[i];
+                    float rowY = i * rowH - _customScroll;
+                    if (rowY + rowH < 0f || rowY > viewH)
                     {
-                        if (index >= 0 && index <= store.Count)
+                        continue;
+                    }
+
+                    var row = new Rect(0f, rowY, viewW, rowH);
+                    bool hover = row.Contains(mouseGroup);
+                    if (hover)
+                    {
+                        DsFill(row, new Color(1f, 1f, 1f, 0.025f));
+                    }
+
+                    var iconRect = new Rect(U(12f), rowY + U(12f), U(32f), U(32f));
+                    DsIconBadge(iconRect, "box.png", Surface3, TextSecondary, 8f, NControl, 0.50f);
+
+                    DsLabel(U(54f), rowY + U(9f), viewW - U(210f), U(20f),
+                        string.IsNullOrEmpty(item.Name) ? item.Id : item.Name, 12f, TextPrimary, true, TextAnchor.MiddleLeft,
+                        false, true);
+                    DsLabel(U(54f), rowY + U(30f), viewW - U(210f), U(16f), "ID: " + item.Id, 9f, TextSecondary,
+                        false, TextAnchor.MiddleLeft, true, true);
+
+                    // 右侧：删除 × / 颜色格 / 显示开关
+                    float toggleW = U(40f);
+                    var track = new Rect(viewW - U(14f) - toggleW, rowY + (rowH - U(22f)) * 0.5f, toggleW, U(22f));
+                    var swatch = new Rect(track.x - U(10f) - U(24f), rowY + (rowH - U(24f)) * 0.5f, U(24f), U(24f));
+                    var deleteRect = new Rect(swatch.x - U(8f) - U(22f), rowY + (rowH - U(22f)) * 0.5f, U(22f), U(22f));
+
+                    bool confirm = string.Equals(_customDeleteId, item.Id, StringComparison.Ordinal)
+                                   && Time.unscaledTime < _customDeleteUntil;
+                    bool delHover = deleteRect.Contains(mouseGroup);
+                    if (confirm)
+                    {
+                        DsSq(deleteRect, 6f, new Color(Danger.r, Danger.g, Danger.b, 0.16f), NControl);
+                    }
+                    else if (delHover)
+                    {
+                        DsSq(deleteRect, 6f, HoverBg, NControl);
+                    }
+
+                    DsIcon(deleteRect.center.x - U(7f), deleteRect.center.y - U(7f), U(14f), "close.png",
+                        confirm ? Danger : (delHover ? TextPrimary : TextSecondary));
+
+                    if (!_closing && !_inputBlocked && GUI.Button(deleteRect, GUIContent.none, GUIStyle.none))
+                    {
+                        if (confirm)
                         {
-                            store.Insert(index, item);
+                            List<CustomItemStore.CustomItem> store = CustomItemStore.Current.Items;
+                            int index = store.IndexOf(item);
+                            store.Remove(item);
+                            CustomItemStore.Current.Save();
+                            _customDeleteId = null;
+                            RecordUndo(() =>
+                            {
+                                if (index >= 0 && index <= store.Count)
+                                {
+                                    store.Insert(index, item);
+                                }
+                                else
+                                {
+                                    store.Add(item);
+                                }
+
+                                CustomItemStore.Current.Save();
+                            });
                         }
                         else
                         {
-                            store.Add(item);
+                            _customDeleteId = item.Id;
+                            _customDeleteUntil = Time.unscaledTime + 2.5f;
                         }
+                    }
 
-                        CustomItemStore.Current.Save();
-                    });
-                }
-
-                Color itemColor;
-                if (!EnemyPageConfig.TryParseHex(item.Color, out itemColor))
-                {
-                    itemColor = Color.white;
-                }
-
-                GUI.color = C(Color.white);
-                GUI.DrawTexture(swatch, UiTextures.RoundedColor((int)swatch.width, (int)swatch.height, UInt(4f), itemColor));
-                GUI.color = C(Divider);
-                GUI.DrawTexture(new Rect(swatch.x, swatch.yMax - Mathf.Max(1f, U(1f)), swatch.width,
-                    Mathf.Max(1f, U(1f))), UiTextures.White);
-                GUI.color = C(Color.white);
-
-                if (!_inputBlocked && !_closing && GUI.Button(swatch, GUIContent.none, GUIStyle.none))
-                {
-                    OpenCustomItemColorModal(item, CustomItemStore.Current);
-                }
-
-                if (ToggleSwitch("customItem_" + item.Id, track, item.Visible, _closing))
-                {
-                    bool oldVisible = item.Visible;
-                    RecordUndo(() =>
+                    Color itemColor;
+                    if (!EnemyPageConfig.TryParseHex(item.Color, out itemColor))
                     {
-                        item.Visible = oldVisible;
+                        itemColor = Color.white;
+                    }
+
+                    DsSq(swatch, 7f, itemColor, NSwatch);
+                    if (!_closing && !_inputBlocked && GUI.Button(swatch, GUIContent.none, GUIStyle.none))
+                    {
+                        OpenCustomItemColorModal(item, CustomItemStore.Current);
+                    }
+
+                    if (DsSwitch("customItem_" + item.Id, track, item.Visible, _closing))
+                    {
+                        bool oldVisible = item.Visible;
+                        RecordUndo(() =>
+                        {
+                            item.Visible = oldVisible;
+                            CustomItemStore.Current.Save();
+                        });
+                        item.Visible = !oldVisible;
                         CustomItemStore.Current.Save();
-                    });
+                    }
 
-                    item.Visible = !oldVisible;
-                    CustomItemStore.Current.Save();
+                    DsLine(U(12f), viewW - U(12f), rowY + rowH - U(1f), Divider);
                 }
-
-                GUI.color = C(Divider);
-                GUI.DrawTexture(new Rect(U(10f), rowY + rowH - Mathf.Max(1f, U(1f)),
-                    row.width - U(20f), Mathf.Max(1f, U(1f))), UiTextures.White);
-                GUI.color = C(Color.white);
             }
-
-            GUI.EndGroup();
+            finally
+            {
+                GUI.EndGroup();
+            }
 
             if (maxScroll > 0f)
             {
-                float trackW = U(6f);
-                var track = new Rect(listRect.xMax + U(4f), listRect.y, trackW, listRect.height);
-                GUI.color = C(Color.white);
-                GUI.DrawTexture(track, UiTextures.RoundedColor((int)trackW, (int)listRect.height, UInt(3f),
-                    new Color(1f, 1f, 1f, 0.06f)));
-
-                float thumbH = Mathf.Max(U(36f), listRect.height * (listRect.height / contentHeight));
-                float thumbY = listRect.y + (listRect.height - thumbH) * (_customScroll / maxScroll);
-                GUI.DrawTexture(new Rect(track.x, thumbY, trackW, thumbH),
-                    UiTextures.RoundedColor((int)trackW, (int)thumbH, UInt(3f), new Color(1f, 1f, 1f, 0.32f)));
+                float trackW = U(3f);
+                float trackX = listRect.xMax - U(9f);
+                float trackY = listRect.y + U(4f);
+                float trackH = listRect.height - U(8f);
+                DsSq(trackX, trackY, trackW, trackH, 1.5f, new Color(1f, 1f, 1f, 0.06f), 2f);
+                float thumbH = Mathf.Max(U(30f), trackH * (listRect.height / contentHeight));
+                float thumbY = trackY + (trackH - thumbH) * (_customScroll / maxScroll);
+                DsSq(trackX, thumbY, trackW, thumbH, 1.5f, new Color(1f, 1f, 1f, 0.32f), 2f);
             }
             else
             {

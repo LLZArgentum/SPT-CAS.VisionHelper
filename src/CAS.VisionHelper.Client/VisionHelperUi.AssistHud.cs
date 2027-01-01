@@ -13,8 +13,6 @@ namespace CAS.VisionHelper.Client
         private const int PageAssist = 8;
         private const int PageHealth = 9;
 
-        private static bool _healthPresetExpanded = true;
-        private static float _healthScroll;
 
         // 显示位置配置模式
         private const string PositionSampleSeconds = "125s";
@@ -27,130 +25,146 @@ namespace CAS.VisionHelper.Client
 
         private static void DrawAssistHomePage()
         {
-            float x = _window.x + ContentX;
-            float y = _window.y;
+            bool hudOn = Settings.HealthStatusHudEnabled != null && Settings.HealthStatusHudEnabled.Value;
+            DrawTopBar("CAS", "辅助HUD", hudOn ? "已启用" : "已停用", hudOn);
+            float x = DsContentX;
+            float y = DrawPageTitle("辅助HUD", "提供一些额外信息的显示。", "hud.png", true);
 
-            GUI.DrawTexture(new Rect(x, y + U(40f), U(40f), U(40f)), UiTextures.IconAssist());
-            GUI.Label(new Rect(x + U(54f), y + U(40f), U(420f), U(34f)), "辅助HUD",
-                Style(UInt(24f), TextPrimary, FontStyle.Bold));
-            GUI.Label(new Rect(x + U(56f), y + U(76f), U(560f), U(22f)), "提供一些额外信息的显示。",
-                Style(UInt(12f), TextSecondary));
+            var rect = new Rect(x, y, DsContentW, U(86f));
+            bool hover = !_closing && rect.Contains(Event.current.mousePosition);
+            DsCard(rect, 16f, hover ? Surface2 : PanelBg, hover ? AppLine : Divider, NCard);
+            var iconRect = new Rect(rect.x + U(16f), rect.y + (rect.height - U(40f)) * 0.5f, U(40f), U(40f));
+            DsIconBadge(iconRect, "pill.png", hudOn ? AccentSoft : Surface3, hudOn ? Accent : TextSecondary,
+                12f, NControl, 0.50f, hudOn, new Color(Accent.r, Accent.g, Accent.b, 0.28f));
+            DsLabel(rect.x + U(72f), rect.center.y - U(19f), rect.width - U(220f), U(22f), "健康状态显示",
+                15f, TextPrimary, true);
+            DsLabel(rect.x + U(72f), rect.center.y + U(3f), rect.width - U(170f), U(18f),
+                "在屏幕左上角显示角色的健康状态信息", 11f, TextSecondary);
+            DsCircle(rect.xMax - U(104f), rect.center.y, U(6f), hudOn ? Success : TextFaint);
+            DsLabel(rect.xMax - U(94f), rect.y, U(58f), rect.height, hudOn ? "已启用" : "已停用", 10f,
+                hudOn ? TextSecondary : TextFaint);
+            DsLabel(rect.xMax - U(36f), rect.y, U(20f), rect.height, "›", 18f,
+                hover ? TextPrimary : TextFaint, true, TextAnchor.MiddleCenter);
 
-            float cardW = W - ContentX - RightPad;
-            float cardH = U(84f);
-            float cardY = y + U(126f);
-
-            Card(cardY, cardW, cardH, "pill.png", "健康状态显示",
-                "在屏幕左上角显示角色的健康状态信息", PageHealth);
+            if (hover && !_inputBlocked && !_closing && GUI.Button(rect, GUIContent.none, GUIStyle.none))
+            {
+                Navigate(PageHealth);
+            }
         }
 
         private static void DrawHealthPage()
         {
-            float x = _window.x + ContentX;
-            float y = _window.y;
-
-            // 头部：药丸图标 + 标题
-            GUI.DrawTexture(new Rect(x, y + U(28f), U(32f), U(32f)), UiTextures.FromResource("pill.png"));
-            GUI.Label(new Rect(x + U(42f), y + U(28f), U(420f), U(34f)), "健康状态显示",
-                Style(UInt(22f), TextPrimary, FontStyle.Bold));
-
             AssistHudConfig config = AssistHudConfig.Current;
             bool on = Settings.HealthStatusHudEnabled != null && Settings.HealthStatusHudEnabled.Value;
             bool painkillerOn = config.PainkillerEnabled;
 
-            // 预览：模拟战局左上角 HUD（跟随总开关 / 止疼药开关 / 显示样式）
-            DrawHealthPreview(new Rect(x, y + U(78f), W - ContentX - RightPad, U(112f)),
-                on && painkillerOn, config.IsIconStyle);
+            DrawTopBar("辅助HUD", "健康状态显示", on ? "已启用" : "已停用", on);
 
-            Color titleColor = on ? TextPrimary : Dim(TextPrimary);
-            Color descColor = on ? TextSecondary : Dim(TextSecondary);
+            float x = DsContentX;
+            float y = DrawPageTitle("健康状态显示", "屏幕左上角的止疼药生效倒计时与样式", "pill.png", false);
+            float bottom = _window.y + H - U(22f);
+            float gridH = Mathf.Max(U(320f), bottom - y);
+            float leftW = U(330f);
+            float gap = U(16f);
 
-            // 内容区：超出窗口时滚动
-            float absTop = y + U(196f);
-            float presetRows = _healthPresetExpanded ? U(42f) * 3f : 0f;
-            float contentHeight = U(40f) + U(44f) + U(34f) + presetRows + U(20f);
+            // 左：实时预览
+            var leftRect = new Rect(x, y, leftW, gridH);
+            DsCard(leftRect, 16f, PanelBg, Divider, NCard);
+            float pad = U(14f);
+            float ix = leftRect.x + pad;
+            float iw = leftRect.width - pad * 2f;
+            float stageH = U(168f);
+            var stage = new Rect(ix, leftRect.y + pad, iw, stageH);
+            DsSq(stage.x - U(1f), stage.y - U(1f), stage.width + U(2f), stage.height + U(2f), 13f, Divider, NCard);
+            DrawHealthPreview(stage, on && painkillerOn, config.IsIconStyle);
 
-            var viewport = new Rect(0f, absTop, Screen.width, H - (absTop - y) - U(8f));
-            BeginScrollArea(viewport, contentHeight, ref _healthScroll);
+            float cy = stage.yMax + U(6f);
+            DsLabel(ix, cy, iw * 0.5f, U(18f), "实时预览", 9f, TextSecondary);
+            DsLabel(ix, cy, iw, U(18f), "显示样式：" + config.EffectiveStyle, 9f, TextFaint, false,
+                TextAnchor.MiddleRight);
 
-            y = y - absTop - _healthScroll;
+            float infoY = cy + U(28f);
+            DsLine(ix, ix + iw, infoY - U(8f), Divider);
+            DsLabel(ix, infoY, iw, U(16f), "预览会跟随总开关、止疼药开关与显示样式变化。", 9.5f, TextSecondary,
+                false, TextAnchor.UpperLeft);
+            DsLabel(ix, infoY + U(22f), iw, U(16f), "位置：" + config.PositionX.ToString("0.00") + " , " +
+                config.PositionY.ToString("0.00") + "（归一化坐标）", 9.5f, TextFaint, false,
+                TextAnchor.UpperLeft);
 
-            float rowY = y + U(196f);
-            float presetY = rowY + U(44f);
+            // 右：控制卡
+            var rightRect = new Rect(x + leftW + gap, y, DsContentW - leftW - gap, gridH);
+            DsCard(rightRect, 16f, PanelBg, Divider, NCard);
+            float rx = rightRect.x + U(16f);
+            float rw = rightRect.width - U(32f);
+            float ry = rightRect.y + U(12f);
+            float rowH = U(34f);
 
-            // 总开关：启用健康状态显示
-            Badge(x, rowY + U(4f), "pill.png");
-            GUI.Label(new Rect(x + U(48f), rowY, U(420f), U(24f)), "启用健康状态显示",
-                Style(UInt(15f), titleColor));
-            GUI.Label(new Rect(x + U(48f), rowY + U(22f), U(520f), U(18f)),
-                "在屏幕左上角显示角色的健康状态信息", Style(UInt(10f), descColor));
-
-            var track = new Rect(_window.x + W - RightPad - U(44f), rowY + U(5f), U(44f), U(24f));
-            if (ToggleSwitch("healthHudEnabled", track, on, _closing))
+            DsLabel(rx, ry, rw - U(56f), rowH, "启用健康状态显示", 10.5f, TextPrimary);
+            if (DsSwitch("healthHudEnabled", new Rect(rx + rw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f),
+                    U(22f)), on, _closing))
             {
-                RecordUndo(() => Settings.HealthStatusHudEnabled.Value = on);
-                Settings.HealthStatusHudEnabled.Value = !on;
+                bool old = on;
+                RecordUndo(() => Settings.HealthStatusHudEnabled.Value = old);
+                Settings.HealthStatusHudEnabled.Value = !old;
             }
 
-            // 健康状态预设（可折叠）
-            DrawPresetHeader(x, presetY, on, titleColor, descColor,
-                "健康状态预设", "配置健康状态显示的各项内容",
-                ref _healthPresetExpanded, "healthPresetInline");
+            ry += rowH;
+            DsLine(rx, rx + rw, ry - U(1f), Divider);
 
-            if (_healthPresetExpanded)
+            DsLabel(rx, ry + U(6f), rw, U(18f), "健康状态预设", 11f, TextPrimary, true);
+            DsLabel(rx, ry + U(24f), rw, U(16f), "配置健康状态显示的各项内容", 9f, TextSecondary);
+            ry += U(46f);
+            DsLine(rx, rx + rw, ry - U(1f), Divider);
+
+            // 止疼药生效中（镇静）
+            DsLabel(rx, ry, rw - U(56f), rowH, "止疼药生效中（镇静）", 10.5f, on ? TextPrimary : TextFaint);
+            if (DsSwitch("healthPainkiller", new Rect(rx + rw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f),
+                    U(22f)), painkillerOn, !on || _closing))
             {
-                float r1 = presetY + U(34f);
-                float r2 = r1 + U(42f);
-                float r3 = r2 + U(42f);
-
-                // 止疼药生效中（镇静）
-                GUI.Label(new Rect(x + U(16f), r1, U(460f), U(40f)), "止疼药生效中（镇静）",
-                    Style(UInt(14f), titleColor));
-
-                var painTrack = new Rect(_window.x + W - RightPad - U(44f), r1 + U(8f), U(44f), U(24f));
-                if (ToggleSwitch("healthPainkiller", painTrack, painkillerOn, !on || _closing))
+                bool old = painkillerOn;
+                RecordUndo(() =>
                 {
-                    bool oldValue = painkillerOn;
+                    config.PainkillerEnabled = old;
+                    config.Save();
+                });
+                config.PainkillerEnabled = !old;
+                config.Save();
+            }
+
+            ry += rowH;
+            DsLine(rx, rx + rw, ry - U(1f), Divider);
+
+            // 显示样式
+            DsLabel(rx, ry, rw - U(130f), rowH, "显示样式", 10.5f, on ? TextPrimary : TextFaint);
+            Dropdown(new Rect(rx + rw - U(110f), ry + U(4f), U(110f), U(26f)), "healthStyle",
+                config.EffectiveStyle, AssistHudConfig.Styles,
+                v =>
+                {
+                    string oldStyle = config.DisplayStyle;
                     RecordUndo(() =>
                     {
-                        config.PainkillerEnabled = oldValue;
+                        config.DisplayStyle = oldStyle;
                         config.Save();
                     });
-                    config.PainkillerEnabled = !oldValue;
+                    config.DisplayStyle = AssistHudConfig.NormalizeStyle(v);
                     config.Save();
-                }
+                },
+                null, on && !_closing && !_inputBlocked);
 
-                // 显示样式：文字 / 图标
-                GUI.Label(new Rect(x + U(16f), r2, U(300f), U(40f)), "显示样式",
-                    Style(UInt(14f), titleColor));
+            ry += rowH;
+            DsLine(rx, rx + rw, ry - U(1f), Divider);
 
-                Dropdown(new Rect(_window.x + W - RightPad - U(110f), r2 + U(8f), U(110f), U(24f)),
-                    "healthStyle", config.EffectiveStyle, AssistHudConfig.Styles,
-                    v =>
-                    {
-                        string oldStyle = config.DisplayStyle;
-                        RecordUndo(() =>
-                        {
-                            config.DisplayStyle = oldStyle;
-                            config.Save();
-                        });
-                        config.DisplayStyle = AssistHudConfig.NormalizeStyle(v);
-                        config.Save();
-                    },
-                    null, on && !_closing);
-
-                // 配置显示位置
-                GUI.Label(new Rect(x + U(16f), r3, U(300f), U(40f)), "配置显示位置",
-                    Style(UInt(14f), titleColor));
-
-                var configButtonRect = new Rect(_window.x + W - RightPad - U(72f), r3 + U(8f), U(72f), U(24f));
-                if (SmallButton(configButtonRect, "配置", !on || _closing))
-                {
-                    StartPositionEdit();
-                }
+            // 配置显示位置
+            DsLabel(rx, ry, rw - U(100f), rowH, "配置显示位置", 10.5f, on ? TextPrimary : TextFaint);
+            if (DsButton(new Rect(rx + rw - U(72f), ry + U(4f), U(72f), U(28f)), "配置", false,
+                    !on || _closing || _inputBlocked, null, 9f))
+            {
+                StartPositionEdit();
             }
 
-            EndScrollArea(viewport, contentHeight, ref _healthScroll);
+            ry += rowH + U(6f);
+            DsLabel(rx, ry, rw, U(32f), "「配置」会隐藏主窗口并进入全屏拖拽模式，拖动示例 HUD 后点击 ✓ 保存。",
+                9.5f, TextSecondary, false, TextAnchor.UpperLeft);
         }
 
         private static void DrawHealthPreview(Rect rect, bool active, bool iconStyle)
@@ -271,6 +285,55 @@ namespace CAS.VisionHelper.Client
             if (Screen.width > 0 && Screen.height > 0)
             {
                 _positionCurrent = new Vector2(pos.x / Screen.width, pos.y / Screen.height);
+            }
+
+            // 安全区参考线（5% 边距）
+            Color guide = new Color(1f, 1f, 1f, 0.07f);
+            float gx0 = Screen.width * 0.05f;
+            float gx1 = Screen.width * 0.95f;
+            float gy0 = Screen.height * 0.05f;
+            float gy1 = Screen.height * 0.95f;
+            GUI.color = guide;
+            GUI.DrawTexture(new Rect(gx0, gy0, gx1 - gx0, 1f), UiTextures.White);
+            GUI.DrawTexture(new Rect(gx0, gy1, gx1 - gx0, 1f), UiTextures.White);
+            GUI.DrawTexture(new Rect(gx0, gy0, 1f, gy1 - gy0), UiTextures.White);
+            GUI.DrawTexture(new Rect(gx1, gy0, 1f, gy1 - gy0), UiTextures.White);
+            GUI.color = Color.white;
+
+            // 方向键微调（每次 4px，可撤销）
+            float step = e.shift ? 12f : 4f;
+            Vector2 nudge = Vector2.zero;
+            if (e.type == EventType.KeyDown)
+            {
+                if (e.keyCode == KeyCode.LeftArrow)
+                {
+                    nudge = new Vector2(-step, 0f);
+                }
+                else if (e.keyCode == KeyCode.RightArrow)
+                {
+                    nudge = new Vector2(step, 0f);
+                }
+                else if (e.keyCode == KeyCode.UpArrow)
+                {
+                    nudge = new Vector2(0f, -step);
+                }
+                else if (e.keyCode == KeyCode.DownArrow)
+                {
+                    nudge = new Vector2(0f, step);
+                }
+            }
+
+            if (nudge != Vector2.zero)
+            {
+                Vector2 before = _positionCurrent;
+                Vector2 moved = AssistHudConfig.ClampPosition(pos + nudge, size);
+                if (Screen.width > 0 && Screen.height > 0)
+                {
+                    _positionUndoStack.Add(before);
+                    _positionCurrent = new Vector2(moved.x / Screen.width, moved.y / Screen.height);
+                }
+
+                e.Use();
             }
 
             const float padX = 10f;

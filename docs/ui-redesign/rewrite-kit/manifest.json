@@ -1,0 +1,49 @@
+{
+  "package": "CAS VisionHelper UI Optimization Handoff",
+  "version": "0.4.2.5",
+  "date": "2027-01-01",
+  "recommendedVariant": "A",
+  "entryPoint": "00_START_HERE.md",
+  "files": [
+    {
+      "path": "TARGET_CHAT_PROMPT.txt",
+      "purpose": "可直接粘贴给目标对话的初始提示词"
+    },
+    {
+      "path": "00_START_HERE.md",
+      "purpose": "给目标对话的项目说明、硬性需求、范围、实施顺序与待确认事项"
+    },
+    {
+      "path": "01_DESIGN_DECISIONS.md",
+      "purpose": "现有方案评审、三套方向对比与最终推荐"
+    },
+    {
+      "path": "02_UI_SPEC.md",
+      "purpose": "全局壳、组件、全部页面与连续曲率实现规范"
+    },
+    {
+      "path": "03_QUERY_TOOL_SPEC.md",
+      "purpose": "物品 ID 查询工具的数据、匹配、状态、键盘与边界规范"
+    },
+    {
+      "path": "04_DESIGN_TOKENS.json",
+      "purpose": "机器可读设计令牌"
+    },
+    {
+      "path": "05_DESIGN_TOKENS.css",
+      "purpose": "可直接引用或移植的 CSS 令牌与基础组件类"
+    },
+    {
+      "path": "06_ACCEPTANCE_CHECKLIST.md",
+      "purpose": "实现后的逐项验收清单"
+    },
+    {
+      "path": "design-board.html",
+      "purpose": "可交互设计板，切换 A/B/C 与关键页面"
+    },
+    {
+      "path": "references/",
+      "purpose": "原始 current/V1/V2 示意图、SVG、README、SPEC 与原始压缩包"
+    }
+  ]
+}
