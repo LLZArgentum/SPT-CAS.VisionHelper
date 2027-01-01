@@ -96,7 +96,7 @@ namespace CAS.VisionHelper.Client
 
         // ------------------------------------------------------------------ 目标尸体（内联）
 
-        /// <summary>显示目标尸体：总开关 + 可折叠抽屉（各阵营尸体标记的遮挡开关 / 显示开关）。</summary>
+        /// <summary>显示目标尸体：总开关 + 可折叠抽屉（各阵营尸体标记的显示开关）。</summary>
         private static void DrawCorpseInline(float x, float y, bool pageOn)
         {
             EnemyPageConfig config = EnemyPageConfig.Current;
@@ -168,27 +168,10 @@ namespace CAS.VisionHelper.Client
                     EnemyPageConfig.PresetFactionName(key),
                     Style(UInt(14f), active ? TextPrimary : Dim(TextPrimary)));
 
-                // 右侧从左到右：遮挡图标 + 遮挡开关；I/O 图标 + 显示开关
+                // 右侧：I/O 图标 + 显示开关（遮挡剔除开关暂时不需要，已去掉）
                 float visToggleX = toggleX;
                 float visIconX = visToggleX - U(8f) - U(18f);
-                float occToggleX = visIconX - U(14f) - U(44f);
-                float occIconX = occToggleX - U(8f) - U(18f);
                 float iconY = rowY + (U(40f) - U(18f)) * 0.5f;
-
-                DrawTintIcon(occIconX, iconY, "occlusion.png", rowsEnabled);
-                var occTrack = new Rect(occToggleX, rowY + U(8f), U(44f), U(24f));
-                if (ToggleSwitch("corpseOcc_" + key, occTrack, preset.CorpseOcclusion, !rowsEnabled))
-                {
-                    bool oldOcc = preset.CorpseOcclusion;
-                    RecordUndo(() =>
-                    {
-                        preset.CorpseOcclusion = oldOcc;
-                        config.Save();
-                    });
-
-                    preset.CorpseOcclusion = !oldOcc;
-                    config.Save();
-                }
 
                 DrawTintIcon(visIconX, iconY, "io.png", rowsEnabled);
                 var visTrack = new Rect(visToggleX, rowY + U(8f), U(44f), U(24f));

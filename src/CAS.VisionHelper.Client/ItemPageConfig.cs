@@ -54,19 +54,20 @@ namespace CAS.VisionHelper.Client
         /// <summary>页面展示顺序（与草图一致）。</summary>
         internal static readonly string[] CategoryKeys =
         {
-            "StoryQuestItem", "SideQuestItem", "FindInRaid", "Wishlist", "Kappa"
+            "StoryQuestItem", "SideQuestItem", "StoryRequiredItem", "SideRequiredItem", "Wishlist", "Kappa"
         };
 
         /// <summary>重复归属时的优先级：前者覆盖后者。</summary>
         internal static readonly string[] CategoryPriority =
         {
-            "Kappa", "FindInRaid", "Wishlist", "StoryQuestItem", "SideQuestItem"
+            "Kappa", "StoryRequiredItem", "SideRequiredItem", "Wishlist", "StoryQuestItem", "SideQuestItem"
         };
 
-        /// <summary>主线 / 支线任务物品与任务需求物品可用，其余类别暂时关闭（界面置灰）。</summary>
+        /// <summary>主线 / 支线任务物品与主线剧情 / 任务需求物品可用，其余类别暂时关闭（界面置灰）。</summary>
         internal static bool IsCategoryAvailable(string key)
         {
-            return key == "StoryQuestItem" || key == "SideQuestItem" || key == "FindInRaid";
+            return key == "StoryQuestItem" || key == "SideQuestItem"
+                || key == "StoryRequiredItem" || key == "SideRequiredItem";
         }
 
         internal static readonly string[] SortModes =
@@ -82,7 +83,9 @@ namespace CAS.VisionHelper.Client
                     return "主线剧情任务物品";
                 case "SideQuestItem":
                     return "支线任务物品";
-                case "FindInRaid":
+                case "StoryRequiredItem":
+                    return "主线剧情需求物品";
+                case "SideRequiredItem":
                     return "任务需求物品";
                 case "Wishlist":
                     return "愿望单物品";
@@ -101,7 +104,9 @@ namespace CAS.VisionHelper.Client
                     return "FFB347";
                 case "SideQuestItem":
                     return "66E0FF";
-                case "FindInRaid":
+                case "StoryRequiredItem":
+                    return "FFC46B";
+                case "SideRequiredItem":
                     return "7FE08A";
                 case "Wishlist":
                     return "C08CFF";
@@ -186,16 +191,35 @@ namespace CAS.VisionHelper.Client
                 }
             }
 
-            if (Categories != null)
-            {
-                Categories.Remove("RaidQuestItem");
-            }
-
             // v3 → v4：开放"任务需求物品"（普通战利品，但被进行中任务要求上交 / 寻找），默认开启
             if (ItemPresetVersion < 4)
             {
-                CategoryPreset required = GetCategory("FindInRaid");
+                CategoryPreset required = GetCategory("SideRequiredItem");
                 required.Visible = true;
+            }
+
+            // v4 → v5：旧的"任务需求物品"拆分为"主线剧情需求物品"与"任务需求物品"，
+            // 旧配置（FindInRaid）沿用为任务需求物品，主线剧情需求默认开启并使用默认色。
+            if (ItemPresetVersion < 5 && Categories != null)
+            {
+                CategoryPreset legacy;
+                if (Categories.TryGetValue("FindInRaid", out legacy) && legacy != null)
+                {
+                    CategoryPreset sideRequired = GetCategory("SideRequiredItem");
+                    sideRequired.Visible = legacy.Visible;
+
+                    Color parsedLegacy;
+                    if (EnemyPageConfig.TryParseHex(legacy.Color, out parsedLegacy))
+                    {
+                        sideRequired.Color = legacy.Color;
+                    }
+                }
+            }
+
+            if (Categories != null)
+            {
+                Categories.Remove("RaidQuestItem");
+                Categories.Remove("FindInRaid");
             }
 
             for (int i = 0; i < CategoryKeys.Length; i++)
@@ -216,7 +240,7 @@ namespace CAS.VisionHelper.Client
                 }
             }
 
-            ItemPresetVersion = 4;
+            ItemPresetVersion = 5;
             MarkerStyle = EnemyPageConfig.NormalizeMarkerStyle(MarkerStyle);
         }
 

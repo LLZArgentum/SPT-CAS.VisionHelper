@@ -52,9 +52,6 @@ namespace CAS.VisionHelper.Client
 
             /// <summary>该阵营的尸体标记是否显示（I/O 开关）。</summary>
             public bool CorpseVisible { get; set; } = true;
-
-            /// <summary>该阵营的尸体标记是否启用遮挡剔除（遮挡图标开关）。</summary>
-            public bool CorpseOcclusion { get; set; } = true;
         }
 
         /// <summary>预设页里列出的阵营（键与 FactionKind 对应）。</summary>
@@ -408,18 +405,6 @@ namespace CAS.VisionHelper.Client
 
             FactionPreset preset = Current.GetFaction(key);
             return preset == null || preset.CorpseVisible;
-        }
-
-        /// <summary>该阵营尸体标记是否启用遮挡剔除。</summary>
-        internal static bool IsCorpseOcclusionEnabled(string key)
-        {
-            if (string.IsNullOrEmpty(key))
-            {
-                return true;
-            }
-
-            FactionPreset preset = Current.GetFaction(key);
-            return preset == null || preset.CorpseOcclusion;
         }
 
         internal static string NormalizeMode(string value)

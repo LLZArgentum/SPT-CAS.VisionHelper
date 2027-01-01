@@ -1700,7 +1700,8 @@ namespace CAS.VisionHelper.Client
                     entry.IsQuestItem = false;
                     entry.IsQuestLocation = false;
                     entry.IsCorpse = true;
-                    entry.CorpseIgnoreOcclusion = !EnemyPageConfig.IsCorpseOcclusionEnabled(factionKey);
+                    // 尸体标记始终参与遮挡剔除（遮挡开关已去掉）
+                    entry.CorpseIgnoreOcclusion = false;
                     entry.Kind = kind;
                     entry.Color = CorpseMarkerColor;
                     entry.FactionLabel = EnemyClassifier.DisplayLabel(label);
@@ -1728,7 +1729,7 @@ namespace CAS.VisionHelper.Client
             }
         }
 
-        /// <summary>当全局都关闭遮挡、但仍有可见阵营开启尸体遮挡时，仍需要运行视线判定。</summary>
+        /// <summary>当全局都关闭遮挡、但仍有可见阵营的尸体标记时，仍需要运行视线判定。</summary>
         private static bool AnyCorpseRequiresLineOfSight()
         {
             EnemyPageConfig config = EnemyPageConfig.Current;
@@ -1741,7 +1742,7 @@ namespace CAS.VisionHelper.Client
             for (int i = 0; i < keys.Length; i++)
             {
                 EnemyPageConfig.FactionPreset preset = config.GetFaction(keys[i]);
-                if (preset != null && preset.CorpseVisible && preset.CorpseOcclusion)
+                if (preset != null && preset.CorpseVisible)
                 {
                     return true;
                 }
@@ -1758,7 +1759,9 @@ namespace CAS.VisionHelper.Client
         {
             bool storyVisible = ItemPageConfig.CategoryVisible("StoryQuestItem");
             bool sideVisible = ItemPageConfig.CategoryVisible("SideQuestItem");
-            bool requiredVisible = ItemPageConfig.CategoryVisible("FindInRaid");
+            bool storyRequiredVisible = ItemPageConfig.CategoryVisible("StoryRequiredItem");
+            bool sideRequiredVisible = ItemPageConfig.CategoryVisible("SideRequiredItem");
+            bool requiredVisible = storyRequiredVisible || sideRequiredVisible;
             if (!storyVisible && !sideVisible && !requiredVisible)
             {
                 return;
@@ -1945,9 +1948,12 @@ namespace CAS.VisionHelper.Client
             if (requiredVisible)
             {
                 int requiredSeen = 0;
+                int storyRequiredSeen = 0;
+                int sideRequiredSeen = 0;
                 try
                 {
-                    requiredSeen = RefreshRequiredQuestItems(world, mePos, requiredMap, dedicatedIds);
+                    requiredSeen = RefreshRequiredQuestItems(world, mePos, requiredMap, dedicatedIds,
+                        storyRequiredVisible, sideRequiredVisible, out storyRequiredSeen, out sideRequiredSeen);
                 }
                 catch (Exception ex)
                 {
@@ -1964,7 +1970,8 @@ namespace CAS.VisionHelper.Client
                     _loggedRequiredScan = true;
                     VisionHelperPlugin.Logger?.LogInfo(
                         $"{Tag} 任务需求物品标记已启用：进行中任务需求模板 {requiredMap?.Count ?? 0} 个，" +
-                        $"本次扫描范围内 {requiredSeen} 个（上限 {Policy.MaxDistance:0}m）。");
+                        $"本次扫描范围内 {requiredSeen} 个（主线剧情 {storyRequiredSeen} / 任务 {sideRequiredSeen}，" +
+                        $"上限 {Policy.MaxDistance:0}m）。");
                 }
             }
 
@@ -1979,13 +1986,19 @@ namespace CAS.VisionHelper.Client
         /// <summary>
         /// 任务需求物品：遍历场景中现存的普通战利品（world.LootItems），
         /// 命中"进行中任务尚未完成的上交 / 寻找条件"的模板，且不是专有任务物品（QuestItem）。
-        /// 样式与专有任务物品一致：第一行归属任务/章节名，第二行物品名。
+        /// 按归属区分「主线剧情需求物品」（Story=true，章节名）与「任务需求物品」（任务名），
+        /// 两类各自独立开关与配色；样式与专有任务物品一致：第一行归属任务/章节名，第二行物品名。
         /// </summary>
         private int RefreshRequiredQuestItems(GameWorld world, Vector3 mePos,
             Dictionary<string, QuestItemOwnerInfo> requiredMap,
-            System.Collections.Generic.HashSet<int> dedicatedIds)
+            System.Collections.Generic.HashSet<int> dedicatedIds,
+            bool storyVisible, bool sideVisible,
+            out int storyMatched, out int sideMatched)
         {
-            if (requiredMap == null || requiredMap.Count == 0)
+            storyMatched = 0;
+            sideMatched = 0;
+
+            if ((!storyVisible && !sideVisible) || requiredMap == null || requiredMap.Count == 0)
             {
                 return 0;
             }
@@ -1996,8 +2009,10 @@ namespace CAS.VisionHelper.Client
                 return 0;
             }
 
-            Color requiredColor = ItemPageConfig.CategoryColor("FindInRaid",
-                ItemPageConfig.DefaultCategoryColorValue("FindInRaid"));
+            Color storyColor = ItemPageConfig.CategoryColor("StoryRequiredItem",
+                ItemPageConfig.DefaultCategoryColorValue("StoryRequiredItem"));
+            Color sideColor = ItemPageConfig.CategoryColor("SideRequiredItem",
+                ItemPageConfig.DefaultCategoryColorValue("SideRequiredItem"));
             int lootCount = lootItems.Count;
             int matched = 0;
 
@@ -2032,6 +2047,12 @@ namespace CAS.VisionHelper.Client
 
                 QuestItemOwnerInfo owner;
                 if (!requiredMap.TryGetValue(templateId, out owner) || owner == null)
+                {
+                    continue;
+                }
+
+                bool story = owner.Story;
+                if (story ? !storyVisible : !sideVisible)
                 {
                     continue;
                 }
@@ -2108,7 +2129,7 @@ namespace CAS.VisionHelper.Client
                 entry.TriangleOffset = ItemTriangleOffset;
                 entry.IsQuestItem = true;
                 entry.Kind = FactionKind.Other;
-                entry.Color = requiredColor;
+                entry.Color = story ? storyColor : sideColor;
                 entry.FactionLabel = string.Empty;
                 entry.Name = title;
                 entry.Info = subtitle;
@@ -2121,6 +2142,14 @@ namespace CAS.VisionHelper.Client
 
                 _targets.Add(entry);
                 matched++;
+                if (story)
+                {
+                    storyMatched++;
+                }
+                else
+                {
+                    sideMatched++;
+                }
             }
 
             return matched;
