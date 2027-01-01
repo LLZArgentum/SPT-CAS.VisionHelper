@@ -88,7 +88,7 @@ $results = @()
 
 if ($Tags -contains 'SPT5') {
     $results += New-Package -GameDir $Spt5Game -Tag 'SPT5' `
-        -Runtime 'BepInEx 6（IL2CPP / .NET 10）' -Client '1.3.5.1.48982' -Spt '5.0.0'
+        -Runtime 'BepInEx 6（IL2CPP / .NET 10）' -Client '1.3.5.1.48982' -Spt '5.0.1'
 }
 
 if ($Tags -contains 'SPT41') {

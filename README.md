@@ -1,14 +1,14 @@
 # CAS 视觉辅助 (CAS VisionHelper)
 
-面向 **SP-Tushonka 5.0.0** 的纯客户端视觉辅助模组，使用 BepInEx 6（IL2CPP / .NET 10）加载。
+面向 **SP-Tushonka 5.0.1** 的纯客户端视觉辅助模组，使用 BepInEx 6（IL2CPP / .NET 10）加载。
 所有标记都绘制在屏幕叠加层上，不改动游戏资源与服务端数据。
 
 - 插件 GUID：`com.cas.visionhelper`
 - 版本：`0.4.3.2`
 - 作者：CansolAqr_
-- 目标客户端：SP-Tushonka 5.0.0（1.3.5.1.48982）
+- 目标客户端：SP-Tushonka 5.0.1（1.3.5.1.48982）
 
-> English: A client-side HUD marker mod for SPT 5.0.0 (BepInEx 6 / IL2CPP). It draws on-screen
+> English: A client-side HUD marker mod for SPT 5.0.1 (BepInEx 6 / IL2CPP). It draws on-screen
 > markers for enemies, quest items and locations (quest zones, exfils, transits, waypoints),
 > with configurable colors, distance limits, occlusion culling and refresh rules.
 
