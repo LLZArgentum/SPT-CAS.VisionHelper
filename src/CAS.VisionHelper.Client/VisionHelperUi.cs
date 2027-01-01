@@ -56,7 +56,7 @@ namespace CAS.VisionHelper.Client
         private static readonly Color ControBg = new Color(0.098f, 0.122f, 0.145f);      // #191F25 surface2
         private static readonly Color TrackOff = new Color(0.133f, 0.165f, 0.192f);      // #222A31
         private static readonly Color KnobOff = new Color(0.596f, 0.639f, 0.678f);       // #98A3AD
-        private static readonly Color WallColor = new Color(0.26f, 0.28f, 0.31f);
+        private static readonly Color WallColor = new Color(0.32f, 0.35f, 0.40f);
         private static readonly Color GroundColor = new Color(0.20f, 0.22f, 0.24f);
 
         // ------------------------------------------------------------------ 状态
@@ -480,6 +480,16 @@ namespace CAS.VisionHelper.Client
                         HandleQueryEscape();
                         Event.current.Use();
                     }
+                    else if (ColorModalOpen)
+                    {
+                        CloseColorModal();
+                        Event.current.Use();
+                    }
+                    else if (AddItemModalOpen)
+                    {
+                        CloseAddItemModal();
+                        Event.current.Use();
+                    }
                     else
                     {
                         BeginClose();
@@ -892,8 +902,8 @@ namespace CAS.VisionHelper.Client
             string[] metaLabels = { "目标版本", "模组版本", "打包时间" };
             string[] metaValues =
             {
-                BuildInfo.SptLabel + " / " + BuildInfo.ClientVersion,
-                "v" + VisionHelperPlugin.BuildVersion,
+                BuildInfo.SptLabel,
+                "v" + VisionHelperPlugin.PluginVersion,
                 BuildInfo.BuildTime
             };
             float[] ratios = { 1.6f, 0.7f, 1.0f };
@@ -918,7 +928,7 @@ namespace CAS.VisionHelper.Client
                     var valueRect = new Rect(cx + U(8f), metaRect.y + U(26f), cw - U(12f), U(28f));
                     if (valueRect.Contains(Event.current.mousePosition))
                     {
-                        string full = "目标版本：" + metaValues[0];
+                        string full = "目标版本：" + BuildInfo.SptLabel + " · 客户端 " + BuildInfo.ClientVersion;
                         float tw = DsMeasure(full, 10f).x + U(24f);
                         var tip = new Rect(Mathf.Clamp(cx + U(15f), x + U(8f), x + DsContentW - tw - U(8f)),
                             metaRect.y + U(30f), tw, U(28f));
@@ -2023,14 +2033,15 @@ namespace CAS.VisionHelper.Client
 
         // ------------------------------------------------------------------ 预览窗口
 
-        /// <summary>预览里标记"文字 + 图标"的总高度（设计单位），用于把锚点压进面板内。</summary>
+        /// <summary>预览里标记"文字 + 图标"锚点以上的总高度（设计单位），用于把锚点压进面板内。</summary>
         private static float DemoMarkerStack(float relativeScale)
         {
             float size = Mathf.Clamp(Settings.MarkerSize != null ? Settings.MarkerSize.Value : 18f, 6f, 48f);
             float lineH = (Settings.FontSize != null ? Settings.FontSize.Value : 13) + 4f;
 
-            // 3 = 三角尖端留白，1.5 倍 = 标准样式图标的视觉高度，两行文字各 lineH
-            return (3f + size * 1.5f + lineH * 2f) * relativeScale;
+            // 与 MarkerPainter.DrawMarker 一致：3 = 尖端留白，1.5 倍 = 图标视觉高度，
+            // 距离行上方 2px 间隔 + 名称 / 距离两行文字各 lineH
+            return (5f + size * 1.5f + lineH * 2f) * relativeScale;
         }
 
         private static void DrawScenePreview(Rect rect, bool showMarker)
@@ -2038,24 +2049,22 @@ namespace CAS.VisionHelper.Client
             GUI.color = C(Color.white);
             GUI.DrawTexture(rect, UiTextures.RoundedColor((int)rect.width, (int)rect.height, UInt(8f), PanelBg));
 
-            // 先按"标记文字栈"的高度定锚点：标准样式的图标是三角的 1.5 倍高，
-            // 若仍按原来的底部锚点会顶穿面板上沿
+            // 人物站在舞台底部的"地面线"上，标记文字栈从人物头顶向上延伸；
+            // 若舞台太矮放不下文字栈，则把人+地面整体下移（保持文字栈完整可见）
             float personSize = U(34f);
             float demoScale = 0.7f;
             float stack = DemoMarkerStack(demoScale);
 
-            float markerBaseY = rect.y + U(10f) + stack;
-            float personY = markerBaseY + U(2f);
-            float groundY = personY + personSize;
-
-            // 标记尺寸/字号被调大时也别溢出
-            float limit = rect.yMax - U(8f);
-            if (groundY > limit)
+            float groundY = rect.yMax - U(14f);
+            float personY = groundY - personSize;
+            float markerBaseY = personY - U(2f);
+            float minBase = rect.y + U(4f) + U(stack);
+            if (markerBaseY < minBase)
             {
-                float overflow = groundY - limit;
-                markerBaseY -= overflow;
-                personY -= overflow;
-                groundY -= overflow;
+                float shift = minBase - markerBaseY;
+                markerBaseY += shift;
+                personY += shift;
+                groundY += shift;
             }
 
             GUI.color = C(GroundColor);
@@ -2063,10 +2072,10 @@ namespace CAS.VisionHelper.Client
                 UiTextures.White);
             GUI.color = C(Color.white);
 
-            // 墙
+            // 遮挡物（墙）放在舞台右侧：人物向右走到墙后时演示遮挡剔除
             float wallW = U(46f);
-            float wallH = U(64f);
-            float wallX = rect.center.x + U(8f);
+            float wallH = U(58f);
+            float wallX = rect.xMax - U(34f) - wallW;
             GUI.color = C(WallColor);
             GUI.DrawTexture(new Rect(wallX, groundY - wallH, wallW, wallH),
                 UiTextures.RoundedColor((int)wallW, (int)wallH, UInt(2f), WallColor));
@@ -2074,8 +2083,8 @@ namespace CAS.VisionHelper.Client
 
             // 小人往返（5s 一个来回）
             float t = Mathf.PingPong(Time.unscaledTime / 2.5f, 1f);
-            float left = rect.x + U(40f);
-            float right = rect.xMax - U(70f);
+            float left = rect.x + U(36f);
+            float right = rect.xMax - U(48f);
             float personX = Mathf.Lerp(left, right, t);
 
             bool behindWall = personX + personSize * 0.5f > wallX &&
@@ -2132,8 +2141,8 @@ namespace CAS.VisionHelper.Client
             if (showMarker)
             {
                 const float demoScale = 0.85f;
-                float stack = DemoMarkerStack(demoScale);
-                DrawDemoMarker(rect.center.x, rect.y + (rect.height + stack) * 0.5f - U(4f),
+                float stackPx = U(DemoMarkerStack(demoScale));
+                DrawDemoMarker(rect.center.x, rect.y + (rect.height + stackPx) * 0.5f - U(2f),
                     _scale * demoScale, 23f);
             }
         }

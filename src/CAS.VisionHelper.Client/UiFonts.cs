@@ -31,7 +31,6 @@ namespace CAS.VisionHelper.Client
         private static bool _registerTried;
         private static bool _loggedFallback;
         private static readonly Dictionary<int, Font> Fonts = new Dictionary<int, Font>(24);
-        private static readonly Dictionary<int, Font> MonoFonts = new Dictionary<int, Font>(16);
 
         internal static Font Get(int size)
         {
@@ -77,37 +76,6 @@ namespace CAS.VisionHelper.Client
             }
 
             Fonts[size] = font;
-            return font;
-        }
-
-        /// <summary>等宽字体（物品 ID / 键帽等）：优先 Consolas / Cascadia Code。</summary>
-        internal static Font GetMono(int size)
-        {
-            size = Mathf.Clamp(size, 8, 48);
-
-            Font cached;
-            if (MonoFonts.TryGetValue(size, out cached) && cached != null)
-            {
-                return cached;
-            }
-
-            Font font = null;
-            try
-            {
-                font = Font.CreateDynamicFontFromOSFont(
-                    new[] { "Cascadia Code", "Consolas", "Courier New", "Microsoft YaHei UI" }, size);
-            }
-            catch
-            {
-                font = null;
-            }
-
-            if (font == null)
-            {
-                font = Get(size);
-            }
-
-            MonoFonts[size] = font;
             return font;
         }
 

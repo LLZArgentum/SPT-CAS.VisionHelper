@@ -4,12 +4,16 @@ using UnityEngine;
 
 namespace CAS.VisionHelper.Client
 {
-    /// <summary>"物品标记"页（与敌人/队友标记页同一套视觉与交互）。</summary>
+    /// <summary>
+    /// 物品标记页（与敌人/地点页统一：左侧预览 + 总开关/遮挡/距离/精确，右侧 常规 / 刷新 / 高级 三标签页）。
+    /// </summary>
     internal static partial class VisionHelperUi
     {
-        private static string _itemRefreshBuffer;
         private static float _itemPreviewEpoch;
         private static string _itemPreviewKey;
+        private static string _itemRefreshBuffer;
+        private static int _itemCategoryTab;
+        private static int _itemTabIndex;
 
         /// <summary>物品预览的刷新节拍（周期循环 / 从不只演示一次）。</summary>
         private static float ItemPreviewAlpha()
@@ -44,15 +48,13 @@ namespace CAS.VisionHelper.Client
             return Mathf.Clamp01(1f - elapsed / fade);
         }
 
-        private static int _itemCategoryTab;
-
         private static void DrawItemPage()
         {
             ItemPageConfig config = ItemPageConfig.Current;
             bool on = Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value;
-            string hotkey = EnemyPageConfig.KeyLabel(config.ItemHotkey);
 
-            DrawTopBar("画面标记", "物品标记", on ? "已启用" : "已停用", on, "itemHotkey", hotkey);
+            // 顶栏右侧只保留启用状态胶囊（键帽移到左栏"启用物品标记"行）
+            DrawTopBar("画面标记", "物品标记", on ? "已启用" : "已停用", on);
 
             float x = DsContentX;
             float y = DrawPageTitle("物品标记", "按类别管理物品标记、刷新规则与显示样式", "box.png", false);
@@ -65,6 +67,8 @@ namespace CAS.VisionHelper.Client
             DrawItemControlCard(new Rect(x + leftW + gap, y, DsContentW - leftW - gap, gridH), on, config);
         }
 
+        // ------------------------------------------------------------------ 左栏：预览与快速开关
+
         private static void DrawItemPreviewCard(Rect rect, bool on, ItemPageConfig config)
         {
             DsCard(rect, 16f, PanelBg, Divider, NCard);
@@ -72,23 +76,31 @@ namespace CAS.VisionHelper.Client
             float ix = rect.x + pad;
             float iw = rect.width - pad * 2f;
             float captionH = U(20f);
-            float rowH = U(25f);
-            float stageH = Mathf.Max(U(84f), rect.height - pad * 2f - captionH - rowH * 9f - U(8f));
+            float rowH = U(28f);
+            float stageH = Mathf.Max(U(140f), rect.height - pad * 2f - captionH - rowH * 4f - U(8f));
 
             var stage = new Rect(ix, rect.y + pad, iw, stageH);
             DsSq(stage.x - U(1f), stage.y - U(1f), stage.width + U(2f), stage.height + U(2f), 13f, Divider, NCard);
             DrawItemPreview(stage);
 
-            float capY = stage.yMax + U(3f);
+            float capY = stage.yMax + U(2f);
             DsLabel(ix, capY, iw * 0.55f, captionH, "实时预览", 9f, TextSecondary);
             DsLabel(ix, capY, iw, captionH, "任务物品示例", 9f, TextFaint, false, TextAnchor.MiddleRight);
 
-            float ry = rect.y + pad + stageH + captionH + U(6f);
+            float ry = stage.yMax + captionH + U(8f);
 
-            // 1) 启用物品标记
-            DsLabel(ix, ry, iw - U(48f), rowH, "启用物品标记", 10f, TextPrimary);
-            if (DsSwitch("itemEnabled", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f)),
-                    on, _closing))
+            // 1) 启用物品标记（模块热键 + 开关）
+            DsLabel(ix, ry, iw - U(52f), rowH, "启用物品标记", 10f, TextPrimary);
+            var swRect = new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f));
+            string toggleKey = EnemyPageConfig.KeyLabel(config.ItemHotkey);
+            float toggleKw = Mathf.Max(U(34f), DsMeasure(toggleKey, 10f, true).x + U(14f));
+            var toggleKeyRect = new Rect(swRect.x - U(8f) - toggleKw, ry + (rowH - U(24f)) * 0.5f, toggleKw, U(24f));
+            if (DsKeycapButton(toggleKeyRect, "itemHotkey", toggleKey, _closing))
+            {
+                _capturingKeyId = "itemHotkey";
+            }
+
+            if (DsSwitch("itemEnabled", swRect, on, _closing))
             {
                 bool old = on;
                 RecordUndo(() => Settings.QuestItemMarkers.Value = old);
@@ -99,7 +111,7 @@ namespace CAS.VisionHelper.Client
             DsLine(ix, ix + iw, ry - U(1f), Divider);
 
             // 2) 遮挡剔除
-            DsLabel(ix, ry, iw - U(48f), rowH, "遮挡剔除", 10f, TextPrimary);
+            DsLabel(ix, ry, iw - U(52f), rowH, "遮挡剔除", 10f, TextPrimary);
             bool culling = !Settings.QuestIgnoreOcclusion.Value;
             if (DsSwitch("itemOcclusion", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f)),
                     culling, !on || _closing))
@@ -115,7 +127,7 @@ namespace CAS.VisionHelper.Client
             // 3) 标记距离
             DsLabel(ix, ry, U(90f), rowH, "标记距离", 10f, TextPrimary);
             float current = Settings.MaxDistance != null ? Settings.MaxDistance.Value : 400f;
-            Dropdown(new Rect(ix + iw - U(78f), ry + (rowH - U(24f)) * 0.5f, U(78f), U(24f)),
+            Dropdown(new Rect(ix + iw - U(84f), ry + (rowH - U(24f)) * 0.5f, U(84f), U(24f)),
                 "itemDistance", Mathf.RoundToInt(current).ToString(), DistanceOptions,
                 v =>
                 {
@@ -135,7 +147,7 @@ namespace CAS.VisionHelper.Client
             DsLine(ix, ix + iw, ry - U(1f), Divider);
 
             // 4) 精确标记
-            DsLabel(ix, ry, iw - U(48f), rowH, "精确标记", 10f, TextPrimary);
+            DsLabel(ix, ry, iw - U(52f), rowH, "精确标记", 10f, TextPrimary);
             if (DsSwitch("itemPrecise", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f)),
                     Settings.ShowMarkerPoint.Value, !on || _closing))
             {
@@ -143,113 +155,52 @@ namespace CAS.VisionHelper.Client
                 RecordUndo(() => Settings.ShowMarkerPoint.Value = old);
                 Settings.ShowMarkerPoint.Value = !old;
             }
-
-            ry += rowH;
-            DsLine(ix, ix + iw, ry - U(1f), Divider);
-
-            // 5-9) 刷新配置（紧凑行）
-            string mode = EnemyPageConfig.NormalizeMode(config.RefreshMode);
-            bool periodEnabled = on && mode == "周期";
-            bool refreshKeyEnabled = on && mode != "始终";
-
-            DsLabel(ix, ry, U(90f), rowH, "刷新策略", 10f, on ? TextPrimary : TextFaint);
-            Dropdown(new Rect(ix + iw - U(96f), ry + (rowH - U(24f)) * 0.5f, U(96f), U(24f)),
-                "itemRefreshMode", mode, EnemyPageConfig.RefreshModes,
-                v =>
-                {
-                    string oldMode = config.RefreshMode;
-                    string oldFade = config.Fade;
-                    RecordUndo(() =>
-                    {
-                        config.RefreshMode = oldMode;
-                        config.Fade = oldFade;
-                        config.Save();
-                    });
-                    config.RefreshMode = EnemyPageConfig.NormalizeMode(v);
-                    config.Fade = EnemyPageConfig.NormalizeFade(config.Fade, config.RefreshSeconds);
-                    config.Save();
-                },
-                null, on && !_closing && !_inputBlocked);
-
-            ry += rowH;
-            DsLabel(ix, ry, U(110f), rowH, "强制刷新热键", 10f, refreshKeyEnabled ? TextPrimary : TextFaint);
-            string refreshKey = EnemyPageConfig.KeyLabel(config.RefreshHotkey);
-            float kw = Mathf.Max(U(34f), DsMeasure(refreshKey, 10f, true, true).x + U(12f));
-            if (DsKeycapButton(new Rect(ix + iw - kw, ry + (rowH - U(22f)) * 0.5f, kw, U(22f)), "itemRefresh",
-                    refreshKey, !refreshKeyEnabled || _closing))
-            {
-                _capturingKeyId = "itemRefresh";
-            }
-
-            ry += rowH;
-            DsLabel(ix, ry, U(110f), rowH, "刷新周期（秒）", 10f, periodEnabled ? TextPrimary : TextFaint);
-            ItemNumberInput(new Rect(ix + iw - U(70f), ry + (rowH - U(24f)) * 0.5f, U(70f), U(24f)), config,
-                periodEnabled && !_closing && !_inputBlocked);
-
-            ry += rowH;
-            DsLabel(ix, ry, U(90f), rowH, "渐隐", 10f, periodEnabled ? TextPrimary : TextFaint);
-            float currentPeriod = Mathf.Clamp(config.RefreshSeconds, 1f, 100f);
-            Dropdown(new Rect(ix + iw - U(96f), ry + (rowH - U(24f)) * 0.5f, U(96f), U(24f)),
-                "itemFade", EnemyPageConfig.NormalizeFade(config.Fade, currentPeriod), EnemyPageConfig.FadeOptions,
-                v =>
-                {
-                    string oldFade = config.Fade;
-                    RecordUndo(() =>
-                    {
-                        config.Fade = oldFade;
-                        config.Save();
-                    });
-                    config.Fade = EnemyPageConfig.NormalizeFade(v, config.RefreshSeconds);
-                    config.Save();
-                },
-                option => !(option == "短周期" && currentPeriod <= 5f),
-                periodEnabled && !_closing && !_inputBlocked);
-
-            ry += rowH;
-            DsLabel(ix, ry, iw - U(48f), rowH, "启用刷新跟踪", 10f, on ? TextPrimary : TextFaint);
-            if (DsSwitch("itemTrackRefresh", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f),
-                    U(22f)), config.TrackRefresh, !on || _closing))
-            {
-                bool oldTrack = config.TrackRefresh;
-                RecordUndo(() =>
-                {
-                    config.TrackRefresh = oldTrack;
-                    config.Save();
-                });
-                config.TrackRefresh = !oldTrack;
-                config.Save();
-            }
         }
 
-        private static string ItemCategoryDescription(string key)
-        {
-            switch (key)
-            {
-                case "StoryQuestItem":
-                    return "进行中主线剧情任务需要的专有任务物品";
-                case "SideQuestItem":
-                    return "进行中支线任务需要的专有任务物品";
-                case "StoryRequiredItem":
-                    return "主线剧情任务要求上交 / 寻找的普通战利品";
-                case "SideRequiredItem":
-                    return "普通任务要求上交 / 寻找的普通战利品";
-                case "Wishlist":
-                    return "愿望单物品 · 暂未开放";
-                case "Kappa":
-                    return "3×4 安全箱任务要求物品 · 暂未开放";
-                default:
-                    return string.Empty;
-            }
-        }
+        // ------------------------------------------------------------------ 右栏：三标签页
 
         private static void DrawItemControlCard(Rect rect, bool on, ItemPageConfig config)
         {
             DsCard(rect, 16f, PanelBg, Divider, NCard);
+            float tabsH = U(42f);
+            _itemTabIndex = Mathf.Clamp(_itemTabIndex, 0, 2);
+
+            string[] catKeys = ItemPageConfig.CategoryKeys;
+            int enabledCats = 0;
+            for (int i = 0; i < catKeys.Length; i++)
+            {
+                if (ItemPageConfig.IsCategoryAvailable(catKeys[i]) && config.GetCategory(catKeys[i]).Visible)
+                {
+                    enabledCats++;
+                }
+            }
+
+            string advSummary = "样式 " + EnemyPageConfig.NormalizeMarkerStyle(config.MarkerStyle) + " · 类别 " +
+                                enabledCats + "/" + catKeys.Length + " 开启";
+            DrawMarkerTabs(rect, tabsH, MarkerTabs, _itemTabIndex, i => _itemTabIndex = i, advSummary);
+
             float ix = rect.x + U(16f);
             float iw = rect.width - U(32f);
-            float y = rect.y + U(14f);
+            float top = rect.y + tabsH + U(12f);
             float bottom = rect.yMax - U(12f);
 
+            if (_itemTabIndex == 1)
+            {
+                DrawItemRefreshTab(ix, top, iw, bottom, on, config);
+            }
+            else if (_itemTabIndex == 2)
+            {
+                DrawItemAdvancedTab(ix, top, iw, bottom, on, config);
+            }
+            else
+            {
+                DrawItemGeneralTab(ix, top, iw, bottom, on, config);
+            }
+        }
+
+        /// <summary>常规：6 个类别的分段切换 + 当前类别详情 + 自定义物品配置入口。</summary>
+        private static void DrawItemGeneralTab(float ix, float y, float iw, float bottom, bool on, ItemPageConfig config)
+        {
             // 类别分段控件：2 列 × 3 行
             string[] keys = ItemPageConfig.CategoryKeys;
             float gap = U(6f);
@@ -348,7 +299,7 @@ namespace CAS.VisionHelper.Client
             DsSq(custom, 12f, Divider, NCard);
             DsSq(custom.x + di, custom.y + di, custom.width - di * 2f, custom.height - di * 2f, 11f, Surface2, NCard);
             var cIcon = new Rect(custom.x + U(12f), custom.y + (customH - U(30f)) * 0.5f, U(30f), U(30f));
-            DsIconBadge(cIcon, "box.png", Surface3, TextAccentOrSecondary(false), 9f, NControl, 0.50f);
+            DsIconBadge(cIcon, "box.png", Surface3, TextSecondary, 9f, NControl, 0.50f);
             DsLabel(custom.x + U(50f), custom.center.y - U(17f), iw - U(140f), U(18f), "自定义物品配置", 11.5f,
                 TextPrimary, true);
             DsLabel(custom.x + U(50f), custom.center.y + U(1f), iw - U(140f), U(16f), "增删自定义物品标记与配色",
@@ -360,8 +311,16 @@ namespace CAS.VisionHelper.Client
             }
 
             y += customH + U(12f);
+            if (y < bottom - U(4f))
+            {
+                DsLabel(ix, y, iw, U(18f), "类别颜色与开关会立即作用于战场标记；自定义物品可单独添加单个物品。",
+                    9.5f, TextSecondary);
+            }
+        }
 
-            // 标记样式
+        /// <summary>高级：标记样式与说明。</summary>
+        private static void DrawItemAdvancedTab(float ix, float y, float iw, float bottom, bool on, ItemPageConfig config)
+        {
             float styleH = U(34f);
             DsLabel(ix, y, iw - U(130f), styleH, "标记样式", 10.5f, on ? TextPrimary : TextFaint);
             string style = EnemyPageConfig.NormalizeMarkerStyle(config.MarkerStyle);
@@ -379,98 +338,142 @@ namespace CAS.VisionHelper.Client
                     config.Save();
                 },
                 null, on && !_closing && !_inputBlocked);
+            DsLine(ix, ix + iw, y + styleH - U(1f), Divider);
+            y += styleH + U(10f);
 
-            y += styleH + U(8f);
-            DsLine(ix, ix + iw, y, Divider);
-            y += U(8f);
-            DsLabel(ix, y, iw, U(18f), "类别颜色与开关会立即作用于战场标记；自定义物品可添加单个物品。",
-                9.5f, TextSecondary);
-            DsLabel(ix, y + U(20f), iw, U(18f), "不可用类别仍然保留，并说明暂未开放的原因。", 9.5f, TextFaint);
+            DsLabel(ix, y, iw, U(18f), "标记样式对全部物品类别与自定义物品生效。", 9.5f, TextSecondary);
+            DsLabel(ix, y + U(20f), iw, U(18f), "遮挡剔除、标记距离与精确标记位于左侧预览栏。", 9.5f, TextFaint);
             _ = bottom;
         }
 
-        private static Color TextAccentOrSecondary(bool accent)
+        /// <summary>刷新：策略 / 周期 / 渐隐 / 强制刷新热键 / 刷新追踪（与敌人、地点页一致）。</summary>
+        private static void DrawItemRefreshTab(float ix, float top, float iw, float bottom, bool on,
+            ItemPageConfig config)
         {
-            return accent ? Accent : TextSecondary;
-        }
+            float rowH = U(32f);
+            float y = top;
+            string mode = EnemyPageConfig.NormalizeMode(config.RefreshMode);
+            bool periodEnabled = on && mode == "周期";
 
-        private static void ItemConfigRow(float x, float y, string iconFile, string title, string description,
-            int targetPage)
-        {
-            Badge(x, y + U(4f), iconFile);
-            GUI.Label(new Rect(x + U(48f), y, U(460f), U(24f)), title, Style(UInt(15f), TextPrimary));
-            GUI.Label(new Rect(x + U(48f), y + U(22f), U(560f), U(18f)), description,
-                Style(UInt(10f), TextSecondary));
-
-            var button = new Rect(_window.x + W - RightPad - U(64f), y + U(3f), U(64f), U(26f));
-
-            GUI.color = C(Color.white);
-            GUI.DrawTexture(button, UiTextures.RoundedColor((int)button.width, (int)button.height, UInt(5f), ControBg));
-            GUI.Label(button, "配置", Style(UInt(11f), TextSecondary, FontStyle.Normal, TextAnchor.MiddleCenter));
-
-            if (!_closing && !_inputBlocked && GUI.Button(button, GUIContent.none, GUIStyle.none))
-            {
-                Navigate(targetPage);
-            }
-        }
-
-        private static void ItemNumberInput(Rect rect, ItemPageConfig config, bool enabled)
-        {
-            if (_itemRefreshBuffer == null)
-            {
-                _itemRefreshBuffer = config.RefreshSeconds.ToString("0.#");
-            }
-
-            GUI.color = C(enabled ? Color.white : new Color(1f, 1f, 1f, 0.35f));
-            GUI.DrawTexture(rect, UiTextures.RoundedColor((int)rect.width, (int)rect.height, UInt(5f),
-                _refreshInvalid ? new Color(1f, 0.35f, 0.35f, 0.10f) : ControBg));
-            GUI.color = C(Color.white);
-
-            if (!enabled)
-            {
-                GUI.Label(new Rect(rect.x, rect.y, rect.width, rect.height),
-                    config.RefreshSeconds.ToString("0.#"),
-                    Style(UInt(11f), Dim(TextPrimary), FontStyle.Normal, TextAnchor.MiddleCenter));
-                return;
-            }
-
-            GUI.SetNextControlName("cas_item_refresh_seconds");
-            string typed = GUI.TextField(
-                new Rect(rect.x + U(8f), rect.y + U(2f), rect.width - U(16f), rect.height - U(4f)),
-                _itemRefreshBuffer ?? string.Empty,
-                Style(UInt(11f), _refreshInvalid ? new Color(1f, 0.45f, 0.45f) : TextPrimary));
-
-            if (!string.Equals(typed, _itemRefreshBuffer, StringComparison.Ordinal))
-            {
-                _itemRefreshBuffer = typed;
-
-                if (TryParsePeriod(typed, out float value))
+            // 刷新策略
+            EnemyRowLabel(ix, y, iw, "刷新策略", on, rowH);
+            Dropdown(new Rect(ix + iw - U(110f), y + U(3f), U(110f), U(26f)), "itemRefreshMode", mode,
+                EnemyPageConfig.RefreshModes,
+                v =>
                 {
-                    _refreshInvalid = false;
-                    if (!Mathf.Approximately(value, config.RefreshSeconds))
+                    string oldMode = config.RefreshMode;
+                    string oldFade = config.Fade;
+                    RecordUndo(() =>
                     {
-                        float oldSeconds = config.RefreshSeconds;
-                        RecordUndo(() =>
-                        {
-                            config.RefreshSeconds = oldSeconds;
-                            config.Save();
-                            _itemRefreshBuffer = oldSeconds.ToString("0.#");
-                        });
-                    }
-
-                    config.RefreshSeconds = value;
+                        config.RefreshMode = oldMode;
+                        config.Fade = oldFade;
+                        config.Save();
+                        _itemPreviewKey = null;
+                    });
+                    config.RefreshMode = EnemyPageConfig.NormalizeMode(v);
+                    config.Fade = EnemyPageConfig.NormalizeFade(config.Fade, config.RefreshSeconds);
                     config.Save();
-                }
-                else
+                    _itemPreviewKey = null;
+                },
+                null, on && !_closing && !_inputBlocked);
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            y += rowH;
+
+            // 刷新周期
+            EnemyRowLabel(ix, y, iw, "刷新周期（秒）", periodEnabled, rowH);
+            DsPeriodInput(new Rect(ix + iw - U(76f), y + U(4f), U(76f), U(24f)), "cas_item_refresh_seconds",
+                _itemRefreshBuffer, config.RefreshSeconds, periodEnabled, v => _itemRefreshBuffer = v,
+                v =>
                 {
-                    _refreshInvalid = true;
-                }
+                    config.RefreshSeconds = Mathf.Clamp(v, 1f, 100f);
+                    config.Fade = EnemyPageConfig.NormalizeFade(config.Fade, config.RefreshSeconds);
+                    config.Save();
+                    _itemPreviewKey = null;
+                });
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            y += rowH;
+
+            // 渐隐
+            EnemyRowLabel(ix, y, iw, "渐隐", periodEnabled, rowH);
+            float currentPeriod = Mathf.Clamp(config.RefreshSeconds, 1f, 100f);
+            Dropdown(new Rect(ix + iw - U(110f), y + U(3f), U(110f), U(26f)), "itemFade",
+                EnemyPageConfig.NormalizeFade(config.Fade, currentPeriod), EnemyPageConfig.FadeOptions,
+                v =>
+                {
+                    string oldFade = config.Fade;
+                    RecordUndo(() =>
+                    {
+                        config.Fade = oldFade;
+                        config.Save();
+                        _itemPreviewKey = null;
+                    });
+                    config.Fade = EnemyPageConfig.NormalizeFade(v, config.RefreshSeconds);
+                    config.Save();
+                    _itemPreviewKey = null;
+                },
+                option => !(option == "短周期" && currentPeriod <= 5f),
+                periodEnabled && !_closing && !_inputBlocked);
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            y += rowH;
+
+            // 强制刷新热键
+            bool refreshKeyEnabled = on && mode != "始终";
+            EnemyRowLabel(ix, y, iw, "强制刷新热键", refreshKeyEnabled, rowH);
+            string refreshKey = EnemyPageConfig.KeyLabel(config.RefreshHotkey);
+            float kw = Mathf.Max(U(34f), DsMeasure(refreshKey, 10f, true).x + U(14f));
+            if (DsKeycapButton(new Rect(ix + iw - kw, y + U(3f), kw, U(26f)), "itemRefresh", refreshKey,
+                    !refreshKeyEnabled || _closing))
+            {
+                _capturingKeyId = "itemRefresh";
             }
 
-            if (GUI.GetNameOfFocusedControl() != "cas_item_refresh_seconds" && _refreshInvalid)
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            y += rowH;
+
+            // 启用刷新追踪
+            EnemyRowLabel(ix, y, iw, "启用刷新追踪", on, rowH);
+            if (DsSwitch("itemTrackRefresh", new Rect(ix + iw - U(40f), y + U(5f), U(40f), U(22f)),
+                    config.TrackRefresh, !on || _closing))
             {
-                _itemRefreshBuffer = config.RefreshSeconds.ToString("0.#");
-                _refreshInvalid = false;
+                bool oldTrack = config.TrackRefresh;
+                RecordUndo(() =>
+                {
+                    config.TrackRefresh = oldTrack;
+                    config.Save();
+                });
+                config.TrackRefresh = !oldTrack;
+                config.Save();
+            }
+
+            y += rowH + U(8f);
+            DsLabel(ix, y, iw, U(32f),
+                mode == "周期"
+                    ? "周期模式按「刷新周期」刷新标记，并在「渐隐」时长内淡出。"
+                    : mode == "从不"
+                        ? "从不模式不会自动刷新；可配置强制刷新热键手动刷新。"
+                        : "始终模式持续显示标记；周期与渐隐设置仅在周期模式生效。",
+                9.5f, TextSecondary, false, TextAnchor.UpperLeft);
+            _ = bottom;
+        }
+
+        private static string ItemCategoryDescription(string key)
+        {
+            switch (key)
+            {
+                case "StoryQuestItem":
+                    return "进行中主线剧情任务需要的专有任务物品";
+                case "SideQuestItem":
+                    return "进行中支线任务需要的专有任务物品";
+                case "StoryRequiredItem":
+                    return "主线剧情任务要求上交 / 寻找的普通战利品";
+                case "SideRequiredItem":
+                    return "普通任务要求上交 / 寻找的普通战利品";
+                case "Wishlist":
+                    return "愿望单物品 · 暂未开放";
+                case "Kappa":
+                    return "3×4 安全箱任务要求物品 · 暂未开放";
+                default:
+                    return string.Empty;
             }
         }
 
@@ -498,10 +501,10 @@ namespace CAS.VisionHelper.Client
             }
 
             const float demoScale = 0.9f;
-            float stack = DemoMarkerStack(demoScale);
+            float stackPx = U(DemoMarkerStack(demoScale));
             float scale = _scale * demoScale;
             float sx = rect.center.x;
-            float sy = rect.y + (rect.height + stack) * 0.5f - U(4f);
+            float sy = rect.y + (rect.height + stackPx) * 0.5f - U(2f);
             float opacity = Mathf.Clamp01(Settings.Opacity != null ? Settings.Opacity.Value : 1f) * _fade * ItemPreviewAlpha();
 
             Matrix4x4 old = GUI.matrix;

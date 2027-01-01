@@ -20,6 +20,9 @@ namespace CAS.VisionHelper.Client
         /// <summary>正在绘制浮层（弹窗/查询窗口）：此时 _inputBlocked 为 true 但浮层自身控件应可用。</summary>
         private static bool _drawingOverlay;
 
+        /// <summary>刷新周期输入框当前的文本是否非法（失焦后自动回退）。</summary>
+        private static bool _periodInputInvalid;
+
         private const float NWindow = 4.2f;
         private const float NCard = 4.0f;
         private const float NControl = 3.6f;
@@ -118,7 +121,11 @@ namespace CAS.VisionHelper.Client
             };
             style.normal.textColor = color;
 
-            Font font = mono ? UiFonts.GetMono(size) : UiFonts.Get(size);
+            // 注：曾用 Font.CreateDynamicFontFromOSFont 的系统等宽字体（Consolas 等）区分 mono 样式，
+            // 但实机验证该动态字体在当前 Unity/IL2CPP 下会让 IMGUI 显示"上次绘制过的文本"
+            // （版本号、键帽、物品 ID、HEX 输入框全部错乱），因此 mono 仅保留在样式缓存键里，
+            // 实际字体统一使用已验证正常的正文动态字体。
+            Font font = UiFonts.Get(size);
             if (font == null && GUI.skin != null)
             {
                 font = GUI.skin.font;
@@ -537,6 +544,113 @@ namespace CAS.VisionHelper.Client
                     false, TextAnchor.MiddleRight);
             }
             DsLine(rect.x, rect.xMax, rect.yMax - U(1f), Divider);
+        }
+
+        // ------------------------------------------------------------------ 三标签页（常规 / 刷新 / 高级）
+
+        /// <summary>
+        /// 标记页面右侧卡片的标签栏：三个标签 + 右侧"折叠摘要"（显示非当前页的关键状态）。
+        /// </summary>
+        private static void DrawMarkerTabs(Rect cardRect, float tabsH, string[] tabs, int active, Action<int> onSelect,
+            string summary)
+        {
+            float tx = cardRect.x + U(12f);
+            float cy = cardRect.y + tabsH * 0.5f;
+            float tw = U(58f);
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                var tabRect = new Rect(tx + i * (tw + U(4f)), cy - U(14f), tw, U(28f));
+                bool isActive = active == i;
+                bool hover = tabRect.Contains(Event.current.mousePosition);
+                if (isActive)
+                {
+                    DsSq(tabRect, 8f, AccentSoft, NControl);
+                }
+                else if (hover)
+                {
+                    DsSq(tabRect, 8f, HoverBg, NControl);
+                }
+
+                DsLabel(tabRect, tabs[i], 10f, isActive ? Accent : (hover ? TextPrimary : TextSecondary), true,
+                    TextAnchor.MiddleCenter);
+                if (!_closing && GUI.Button(tabRect, GUIContent.none, GUIStyle.none))
+                {
+                    onSelect?.Invoke(i);
+                }
+            }
+
+            if (!string.IsNullOrEmpty(summary))
+            {
+                DsLabel(cardRect.x + U(12f), cy - U(10f), cardRect.width - U(24f), U(20f), summary, 9f,
+                    active == 2 ? TextSecondary : TextFaint, false, TextAnchor.MiddleRight, false, true);
+            }
+
+            DsLine(cardRect.x, cardRect.xMax, cardRect.y + tabsH, Divider);
+        }
+
+        // ------------------------------------------------------------------ 刷新周期输入框
+
+        /// <summary>
+        /// 刷新周期（秒）输入框：只接受 1~100 的整数或一位小数；非法值红框并在失焦后回退。
+        /// </summary>
+        private static void DsPeriodInput(Rect rect, string controlName, string buffer, float current, bool enabled,
+            Action<string> setBuffer, Action<float> apply)
+        {
+            if (!enabled || _closing || (_inputBlocked && !_drawingOverlay))
+            {
+                DsSq(rect, 8f, Divider, NControl, 15, 0.45f);
+                float di = U(1f);
+                DsSq(rect.x + di, rect.y + di, rect.width - di * 2f, rect.height - di * 2f, 7f, Surface2, NControl,
+                    15, 0.45f);
+                DsLabel(rect, current.ToString("0.#"), 10f, TextFaint, false, TextAnchor.MiddleCenter, false, false,
+                    0.7f);
+                return;
+            }
+
+            if (buffer == null)
+            {
+                buffer = current.ToString("0.#");
+                setBuffer?.Invoke(buffer);
+            }
+
+            DsSq(rect, 8f, _periodInputInvalid ? Danger : Divider, NControl);
+            float ins = U(1f);
+            DsSq(rect.x + ins, rect.y + ins, rect.width - ins * 2f, rect.height - ins * 2f, 7f, WindowBg, NControl);
+
+            GUI.SetNextControlName(controlName);
+            GUIStyle style = DsStyle(10.5f, _periodInputInvalid ? Danger : TextPrimary, false, TextAnchor.MiddleCenter);
+            string typed = GUI.TextField(
+                new Rect(rect.x + U(6f), rect.y + U(2f), rect.width - U(12f), rect.height - U(4f)),
+                buffer ?? string.Empty, style);
+
+            if (!string.Equals(typed, buffer, StringComparison.Ordinal))
+            {
+                setBuffer?.Invoke(typed);
+                if (TryParsePeriod(typed, out float value))
+                {
+                    _periodInputInvalid = false;
+                    if (!Mathf.Approximately(value, current))
+                    {
+                        float old = current;
+                        RecordUndo(() =>
+                        {
+                            apply?.Invoke(old);
+                            setBuffer?.Invoke(old.ToString("0.#"));
+                        });
+                        apply?.Invoke(value);
+                    }
+                }
+                else
+                {
+                    _periodInputInvalid = true;
+                }
+            }
+
+            if (GUI.GetNameOfFocusedControl() != controlName && _periodInputInvalid)
+            {
+                _periodInputInvalid = false;
+                setBuffer?.Invoke(current.ToString("0.#"));
+            }
         }
     }
 }

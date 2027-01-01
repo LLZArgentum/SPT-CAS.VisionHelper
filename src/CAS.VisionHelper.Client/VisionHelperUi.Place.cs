@@ -21,13 +21,16 @@ namespace CAS.VisionHelper.Client
             "1", "2", "3", "4", "5", "6", "8", "10", "15", "20", "30", "60"
         };
 
+        private static int _placeTabIndex;
+        private static string _placeRefreshBuffer;
+
         private static void DrawPlacePage()
         {
             PlacePageConfig config = PlacePageConfig.Current;
             bool on = Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value;
-            string hotkey = EnemyPageConfig.KeyLabel(config.Hotkey);
 
-            DrawTopBar("画面标记", "地点标记", on ? "已启用" : "已停用", on, "place", hotkey);
+            // 顶栏右侧只保留启用状态胶囊（键帽移到左栏"应用地点标记"行）
+            DrawTopBar("画面标记", "地点标记", on ? "已启用" : "已停用", on);
 
             float x = DsContentX;
             float y = DrawPageTitle("地点标记", "任务地点、撤离点、转移点与临时路径点", "flag.png", false);
@@ -40,6 +43,8 @@ namespace CAS.VisionHelper.Client
             DrawPlaceRightCard(new Rect(x + leftW + gap, y, DsContentW - leftW - gap, gridH), on, config);
         }
 
+        // ------------------------------------------------------------------ 左栏：预览与快速开关
+
         private static void DrawPlaceLeftCard(Rect rect, bool on, PlacePageConfig config)
         {
             DsCard(rect, 16f, PanelBg, Divider, NCard);
@@ -47,24 +52,34 @@ namespace CAS.VisionHelper.Client
             float ix = rect.x + pad;
             float iw = rect.width - pad * 2f;
             float captionH = U(20f);
-            float rowH = U(25f);
-            float stageH = Mathf.Max(U(84f), rect.height - pad * 2f - captionH - rowH * 9f - U(8f));
+            float rowH = U(28f);
+            float stageH = Mathf.Max(U(140f), rect.height - pad * 2f - captionH - rowH * 4f - U(8f));
 
             var stage = new Rect(ix, rect.y + pad, iw, stageH);
             DsSq(stage.x - U(1f), stage.y - U(1f), stage.width + U(2f), stage.height + U(2f), 13f, Divider, NCard);
             DrawPlacePreview(stage);
 
-            float capY = stage.yMax + U(3f);
+            float capY = stage.yMax + U(2f);
             DsLabel(ix, capY, iw * 0.5f, captionH, "实时预览", 9f, TextSecondary);
             string mode = EnemyPageConfig.NormalizeMode(config.RefreshMode);
-            DsLabel(ix, capY, iw, captionH, "刷新：" + mode, 9f, TextFaint, false, TextAnchor.MiddleRight);
+            DsLabel(ix, capY, iw, captionH, "刷新：" + mode + " · 遮挡剔除：" +
+                (Settings.QuestLocationIgnoreOcclusion == null || !Settings.QuestLocationIgnoreOcclusion.Value ? "开" : "关"),
+                9f, TextFaint, false, TextAnchor.MiddleRight);
 
-            float ry = rect.y + pad + stageH + captionH + U(6f);
+            float ry = stage.yMax + captionH + U(8f);
 
-            // 应用地点标记
-            DsLabel(ix, ry, iw - U(48f), rowH, "应用地点标记", 10f, TextPrimary);
-            if (DsSwitch("placeEnabled", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f)),
-                    on, _closing))
+            // 1) 应用地点标记（模块热键 + 开关）
+            DsLabel(ix, ry, iw - U(52f), rowH, "应用地点标记", 10f, TextPrimary);
+            var swRect = new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f));
+            string toggleKey = EnemyPageConfig.KeyLabel(config.Hotkey);
+            float toggleKw = Mathf.Max(U(34f), DsMeasure(toggleKey, 10f, true).x + U(14f));
+            var toggleKeyRect = new Rect(swRect.x - U(8f) - toggleKw, ry + (rowH - U(24f)) * 0.5f, toggleKw, U(24f));
+            if (DsKeycapButton(toggleKeyRect, "place", toggleKey, _closing))
+            {
+                _capturingKeyId = "place";
+            }
+
+            if (DsSwitch("placeEnabled", swRect, on, _closing))
             {
                 bool old = on;
                 RecordUndo(() => Settings.LocationMarkersEnabled.Value = old);
@@ -74,103 +89,24 @@ namespace CAS.VisionHelper.Client
             ry += rowH;
             DsLine(ix, ix + iw, ry - U(1f), Divider);
 
-            // 刷新配置
-            bool periodEnabled = on && mode == "周期";
-            bool refreshKeyEnabled = on && mode != "始终";
-            DsLabel(ix, ry, U(90f), rowH, "刷新策略", 10f, on ? TextPrimary : TextFaint);
-            Dropdown(new Rect(ix + iw - U(96f), ry + (rowH - U(24f)) * 0.5f, U(96f), U(24f)), "placeRefreshMode",
-                mode, EnemyPageConfig.RefreshModes,
-                v =>
-                {
-                    string oldMode = config.RefreshMode;
-                    string oldFade = config.Fade;
-                    RecordUndo(() =>
-                    {
-                        config.RefreshMode = oldMode;
-                        config.Fade = oldFade;
-                        config.Save();
-                    });
-                    config.RefreshMode = EnemyPageConfig.NormalizeMode(v);
-                    config.Fade = EnemyPageConfig.NormalizeFade(config.Fade, config.RefreshSeconds);
-                    config.Save();
-                },
-                null, on && !_closing && !_inputBlocked);
-
-            ry += rowH;
-            DsLabel(ix, ry, U(110f), rowH, "强制刷新热键", 10f, refreshKeyEnabled ? TextPrimary : TextFaint);
-            string refreshKey = EnemyPageConfig.KeyLabel(config.RefreshHotkey);
-            float kw = Mathf.Max(U(34f), DsMeasure(refreshKey, 10f, true, true).x + U(12f));
-            if (DsKeycapButton(new Rect(ix + iw - kw, ry + (rowH - U(22f)) * 0.5f, kw, U(22f)), "placeRefresh",
-                    refreshKey, !refreshKeyEnabled || _closing))
+            // 2) 遮挡剔除
+            DsLabel(ix, ry, iw - U(52f), rowH, "遮挡剔除", 10f, TextPrimary);
+            bool cull = Settings.QuestLocationIgnoreOcclusion == null || !Settings.QuestLocationIgnoreOcclusion.Value;
+            if (DsSwitch("placeOcclusion", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f),
+                    U(22f)), cull, !on || _closing))
             {
-                _capturingKeyId = "placeRefresh";
-            }
-
-            ry += rowH;
-            DsLabel(ix, ry, U(110f), rowH, "刷新周期（秒）", 10f, periodEnabled ? TextPrimary : TextFaint);
-            string periodText = Mathf.RoundToInt(config.EffectivePeriod).ToString();
-            Dropdown(new Rect(ix + iw - U(74f), ry + (rowH - U(24f)) * 0.5f, U(74f), U(24f)), "placeRefreshPeriod",
-                periodText, PlacePeriodOptions,
-                v =>
-                {
-                    float parsed;
-                    if (!float.TryParse(v, out parsed))
-                    {
-                        return;
-                    }
-
-                    float oldSeconds = config.RefreshSeconds;
-                    RecordUndo(() =>
-                    {
-                        config.RefreshSeconds = oldSeconds;
-                        config.Save();
-                    });
-                    config.RefreshSeconds = Mathf.Clamp(parsed, 1f, 100f);
-                    config.Save();
-                },
-                null, periodEnabled && !_closing && !_inputBlocked);
-
-            ry += rowH;
-            DsLabel(ix, ry, U(90f), rowH, "渐隐", 10f, periodEnabled ? TextPrimary : TextFaint);
-            float currentPeriod = Mathf.Clamp(config.RefreshSeconds, 1f, 100f);
-            Dropdown(new Rect(ix + iw - U(96f), ry + (rowH - U(24f)) * 0.5f, U(96f), U(24f)), "placeFade",
-                EnemyPageConfig.NormalizeFade(config.Fade, currentPeriod), EnemyPageConfig.FadeOptions,
-                v =>
-                {
-                    string oldFade = config.Fade;
-                    RecordUndo(() =>
-                    {
-                        config.Fade = oldFade;
-                        config.Save();
-                    });
-                    config.Fade = EnemyPageConfig.NormalizeFade(v, config.RefreshSeconds);
-                    config.Save();
-                },
-                option => !(option == "短周期" && currentPeriod <= 5f),
-                periodEnabled && !_closing && !_inputBlocked);
-
-            ry += rowH;
-            DsLabel(ix, ry, iw - U(48f), rowH, "启用刷新跟踪", 10f, on ? TextPrimary : TextFaint);
-            if (DsSwitch("placeTrackRefresh", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f),
-                    U(22f)), config.TrackRefresh, !on || _closing))
-            {
-                bool oldTrack = config.TrackRefresh;
-                RecordUndo(() =>
-                {
-                    config.TrackRefresh = oldTrack;
-                    config.Save();
-                });
-                config.TrackRefresh = !oldTrack;
-                config.Save();
+                bool oldValue = Settings.QuestLocationIgnoreOcclusion.Value;
+                RecordUndo(() => Settings.QuestLocationIgnoreOcclusion.Value = oldValue);
+                Settings.QuestLocationIgnoreOcclusion.Value = !oldValue;
             }
 
             ry += rowH;
             DsLine(ix, ix + iw, ry - U(1f), Divider);
 
-            // 标记距离（全局 Settings.MaxDistance）
-            DsLabel(ix, ry, U(90f), rowH, "标记距离", 10f, on ? TextPrimary : TextFaint);
+            // 3) 标记距离（全局 Settings.MaxDistance）
+            DsLabel(ix, ry, U(90f), rowH, "标记距离", 10f, TextPrimary);
             float current = Settings.MaxDistance != null ? Settings.MaxDistance.Value : 400f;
-            Dropdown(new Rect(ix + iw - U(78f), ry + (rowH - U(24f)) * 0.5f, U(78f), U(24f)), "placeDistance",
+            Dropdown(new Rect(ix + iw - U(84f), ry + (rowH - U(24f)) * 0.5f, U(84f), U(24f)), "placeDistance",
                 Mathf.RoundToInt(current).ToString(), PlaceDistanceOptions,
                 v =>
                 {
@@ -187,18 +123,10 @@ namespace CAS.VisionHelper.Client
                 null, on && !_closing && !_inputBlocked);
 
             ry += rowH;
-            DsLabel(ix, ry, iw - U(48f), rowH, "遮挡剔除", 10f, on ? TextPrimary : TextFaint);
-            bool cull = Settings.QuestLocationIgnoreOcclusion == null || !Settings.QuestLocationIgnoreOcclusion.Value;
-            if (DsSwitch("placeOcclusion", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f),
-                    U(22f)), cull, !on || _closing))
-            {
-                bool oldValue = Settings.QuestLocationIgnoreOcclusion.Value;
-                RecordUndo(() => Settings.QuestLocationIgnoreOcclusion.Value = oldValue);
-                Settings.QuestLocationIgnoreOcclusion.Value = !oldValue;
-            }
+            DsLine(ix, ix + iw, ry - U(1f), Divider);
 
-            ry += rowH;
-            DsLabel(ix, ry, iw - U(48f), rowH, "精确标记", 10f, on ? TextPrimary : TextFaint);
+            // 4) 精确标记
+            DsLabel(ix, ry, iw - U(52f), rowH, "精确标记", 10f, TextPrimary);
             if (DsSwitch("placePrecise", new Rect(ix + iw - U(40f), ry + (rowH - U(22f)) * 0.5f, U(40f), U(22f)),
                     Settings.ShowMarkerPoint.Value, !on || _closing))
             {
@@ -208,14 +136,38 @@ namespace CAS.VisionHelper.Client
             }
         }
 
+        // ------------------------------------------------------------------ 右栏：三标签页
+
         private static void DrawPlaceRightCard(Rect rect, bool on, PlacePageConfig config)
         {
             DsCard(rect, 16f, PanelBg, Divider, NCard);
+            float tabsH = U(42f);
+            _placeTabIndex = Mathf.Clamp(_placeTabIndex, 0, 2);
+            string advSummary = "路径点 锁定 · 临时路径点 " + (config.TempWaypointEnabled ? "开" : "关");
+            DrawMarkerTabs(rect, tabsH, MarkerTabs, _placeTabIndex, i => _placeTabIndex = i, advSummary);
+
             float ix = rect.x + U(16f);
             float iw = rect.width - U(32f);
-            float y = rect.y + U(12f);
+            float top = rect.y + tabsH + U(12f);
             float bottom = rect.yMax - U(12f);
 
+            if (_placeTabIndex == 1)
+            {
+                DrawPlaceRefreshTab(ix, top, iw, bottom, on, config);
+            }
+            else if (_placeTabIndex == 2)
+            {
+                DrawPlaceAdvancedTab(ix, top, iw, bottom, on, config);
+            }
+            else
+            {
+                DrawPlaceGeneralTab(ix, top, iw, bottom, on, config);
+            }
+        }
+
+        /// <summary>常规：任务地点 + 撤离点 / 转移点。</summary>
+        private static void DrawPlaceGeneralTab(float ix, float y, float iw, float bottom, bool on, PlacePageConfig config)
+        {
             y = DrawPlaceSectionHeader(ix, y, iw, "任务地点", "主线剧情与支线任务要求到达 / 行动的位置");
             y = DrawPlaceSimpleRow(ix, y, iw, "主线剧情任务地点", "标记主线剧情要求到达或行动的地点", on,
                 config.StoryQuestEnabled, v =>
@@ -252,7 +204,7 @@ namespace CAS.VisionHelper.Client
                         config.Save();
                     }));
 
-            y += U(2f);
+            y += U(6f);
             y = DrawPlaceSectionHeader(ix, y, iw, "撤离点 / 转移点", "可用（A）与不可用（U）独立显示与配色");
             y = DrawPlaceDualRow(ix, y, iw, "撤离点", "分别控制可用 / 不可用撤离点的显示与配色", on,
                 config.ExtractEnabled, v =>
@@ -321,7 +273,16 @@ namespace CAS.VisionHelper.Client
                         config.Save();
                     }));
 
-            y += U(2f);
+            if (y < bottom - U(4f))
+            {
+                DsLabel(ix, y + U(8f), iw, U(18f), "各类别开关与颜色会立即作用于战场标记；点击色块可修改颜色。", 9f,
+                    TextFaint);
+            }
+        }
+
+        /// <summary>高级：路径点（普通路径点锁定；临时路径点开关 / 颜色 / 热键）。</summary>
+        private static void DrawPlaceAdvancedTab(float ix, float y, float iw, float bottom, bool on, PlacePageConfig config)
+        {
             y = DrawPlaceSectionHeader(ix, y, iw, "路径点", "普通路径点暂未开放；临时路径点只保留最新一个");
             y = DrawPlaceSimpleRow(ix, y, iw, "路径点", "路径点功能暂未开放（锁定关闭）", on,
                 config.WaypointEnabled, null, config.WaypointColor, null, true);
@@ -329,9 +290,113 @@ namespace CAS.VisionHelper.Client
 
             if (y < bottom - U(4f))
             {
-                DsLabel(ix, y + U(4f), iw, U(18f), "锁定项会显示原因并保持关闭；颜色块可点击修改。", 9f,
+                DsLabel(ix, y + U(6f), iw, U(18f), "锁定项会显示原因并保持关闭；临时路径点按热键在脚下记录 / 更新。", 9f,
                     TextFaint);
             }
+        }
+
+        private static void DrawPlaceRefreshTab(float ix, float top, float iw, float bottom, bool on,
+            PlacePageConfig config)
+        {
+            float rowH = U(32f);
+            float y = top;
+            string mode = EnemyPageConfig.NormalizeMode(config.RefreshMode);
+            bool periodEnabled = on && mode == "周期";
+
+            // 刷新策略
+            EnemyRowLabel(ix, y, iw, "刷新策略", on, rowH);
+            Dropdown(new Rect(ix + iw - U(110f), y + U(3f), U(110f), U(26f)), "placeRefreshMode", mode,
+                EnemyPageConfig.RefreshModes,
+                v =>
+                {
+                    string oldMode = config.RefreshMode;
+                    string oldFade = config.Fade;
+                    RecordUndo(() =>
+                    {
+                        config.RefreshMode = oldMode;
+                        config.Fade = oldFade;
+                        config.Save();
+                    });
+                    config.RefreshMode = EnemyPageConfig.NormalizeMode(v);
+                    config.Fade = EnemyPageConfig.NormalizeFade(config.Fade, config.RefreshSeconds);
+                    config.Save();
+                },
+                null, on && !_closing && !_inputBlocked);
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            y += rowH;
+
+            // 刷新周期
+            EnemyRowLabel(ix, y, iw, "刷新周期（秒）", periodEnabled, rowH);
+            DsPeriodInput(new Rect(ix + iw - U(76f), y + U(4f), U(76f), U(24f)), "cas_place_refresh_seconds",
+                _placeRefreshBuffer, config.RefreshSeconds, periodEnabled, v => _placeRefreshBuffer = v,
+                v =>
+                {
+                    config.RefreshSeconds = Mathf.Clamp(v, 1f, 100f);
+                    config.Fade = EnemyPageConfig.NormalizeFade(config.Fade, config.RefreshSeconds);
+                    config.Save();
+                });
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            y += rowH;
+
+            // 渐隐
+            EnemyRowLabel(ix, y, iw, "渐隐", periodEnabled, rowH);
+            float currentPeriod = Mathf.Clamp(config.RefreshSeconds, 1f, 100f);
+            Dropdown(new Rect(ix + iw - U(110f), y + U(3f), U(110f), U(26f)), "placeFade",
+                EnemyPageConfig.NormalizeFade(config.Fade, currentPeriod), EnemyPageConfig.FadeOptions,
+                v =>
+                {
+                    string oldFade = config.Fade;
+                    RecordUndo(() =>
+                    {
+                        config.Fade = oldFade;
+                        config.Save();
+                    });
+                    config.Fade = EnemyPageConfig.NormalizeFade(v, config.RefreshSeconds);
+                    config.Save();
+                },
+                option => !(option == "短周期" && currentPeriod <= 5f),
+                periodEnabled && !_closing && !_inputBlocked);
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            y += rowH;
+
+            // 强制刷新热键
+            bool refreshKeyEnabled = on && mode != "始终";
+            EnemyRowLabel(ix, y, iw, "强制刷新热键", refreshKeyEnabled, rowH);
+            string refreshKey = EnemyPageConfig.KeyLabel(config.RefreshHotkey);
+            float kw = Mathf.Max(U(34f), DsMeasure(refreshKey, 10f, true).x + U(14f));
+            if (DsKeycapButton(new Rect(ix + iw - kw, y + U(3f), kw, U(26f)), "placeRefresh", refreshKey,
+                    !refreshKeyEnabled || _closing))
+            {
+                _capturingKeyId = "placeRefresh";
+            }
+
+            DsLine(ix, ix + iw, y + rowH - U(1f), Divider);
+            y += rowH;
+
+            // 启用刷新追踪
+            EnemyRowLabel(ix, y, iw, "启用刷新追踪", on, rowH);
+            if (DsSwitch("placeTrackRefresh", new Rect(ix + iw - U(40f), y + U(5f), U(40f), U(22f)),
+                    config.TrackRefresh, !on || _closing))
+            {
+                bool oldTrack = config.TrackRefresh;
+                RecordUndo(() =>
+                {
+                    config.TrackRefresh = oldTrack;
+                    config.Save();
+                });
+                config.TrackRefresh = !oldTrack;
+                config.Save();
+            }
+
+            y += rowH + U(8f);
+            DsLabel(ix, y, iw, U(32f),
+                mode == "周期"
+                    ? "周期模式按「刷新周期」刷新标记，并在「渐隐」时长内淡出。"
+                    : mode == "从不"
+                        ? "从不模式不会自动刷新；可配置强制刷新热键手动刷新。"
+                        : "始终模式持续显示标记；周期与渐隐设置仅在周期模式生效。",
+                9.5f, TextSecondary, false, TextAnchor.UpperLeft);
+            _ = bottom;
         }
 
         private static float DrawPlaceSectionHeader(float ix, float y, float iw, string title, string desc)
