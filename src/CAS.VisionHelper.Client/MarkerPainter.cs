@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 namespace CAS.VisionHelper.Client
@@ -209,6 +209,12 @@ namespace CAS.VisionHelper.Client
                 if (target == null || target.IsQuestLocation)
                 {
                     return null;
+                }
+
+                // 目标尸体：无论标记样式是简单还是标准，统一使用骷髅头图标
+                if (target.IsCorpse)
+                {
+                    return UiTextures.FromResource("skull.png");
                 }
 
                 bool item = target.IsQuestItem;

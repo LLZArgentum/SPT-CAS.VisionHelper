@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEngine;
 
 namespace CAS.VisionHelper.Client
@@ -11,6 +11,7 @@ namespace CAS.VisionHelper.Client
     internal static partial class VisionHelperUi
     {
         private static bool _enemyPresetExpanded = true;
+        private static bool _corpseExpanded = true;
         private static bool _itemPresetExpanded = true;
         private static bool _placeRefreshExpanded = true;
         private static bool _placePresetExpanded = true;
@@ -91,6 +92,132 @@ namespace CAS.VisionHelper.Client
                     },
                     "factionInline_" + key);
             }
+        }
+
+        // ------------------------------------------------------------------ 目标尸体（内联）
+
+        /// <summary>显示目标尸体：总开关 + 可折叠抽屉（各阵营尸体标记的遮挡开关 / 显示开关）。</summary>
+        private static void DrawCorpseInline(float x, float y, bool pageOn)
+        {
+            EnemyPageConfig config = EnemyPageConfig.Current;
+            bool showCorpses = config.ShowCorpses;
+            bool active = pageOn && showCorpses;
+
+            Color titleColor = active ? TextPrimary : Dim(TextPrimary);
+            Color descColor = active ? TextSecondary : Dim(TextSecondary);
+
+            float toggleX = _window.x + W - RightPad - U(44f);
+            var masterTrack = new Rect(toggleX, y + U(4f), U(44f), U(24f));
+            float chevronX = toggleX - U(10f) - U(14f);
+
+            // 标题区域（不含右侧总开关）可点击展开/收起抽屉
+            var headerRect = new Rect(x, y, chevronX + U(14f) - x, U(32f));
+            bool headerHover = pageOn && !_closing && headerRect.Contains(MouseInContent());
+
+            if (headerHover)
+            {
+                GUI.color = C(Color.white);
+                GUI.DrawTexture(headerRect, UiTextures.RoundedColor((int)headerRect.width,
+                    (int)headerRect.height, UInt(6f), new Color(1f, 1f, 1f, 0.05f)));
+            }
+
+            Badge(x, y + U(2f), "skull.png", U(30f), U(18f), active);
+            GUI.Label(new Rect(x + U(48f), y - U(2f), U(420f), U(22f)), "显示目标尸体",
+                Style(UInt(15f), titleColor));
+            GUI.Label(new Rect(x + U(48f), y + U(16f), U(460f), U(16f)), "标记被击杀目标的尸体位置",
+                Style(UInt(10f), descColor));
+
+            GUI.color = C(pageOn ? Color.white : new Color(1f, 1f, 1f, 0.35f));
+            GUI.DrawTexture(new Rect(chevronX, y + U(7f), U(14f), U(14f)),
+                UiTextures.FromResource(_corpseExpanded ? "chevron-up.png" : "chevron-down.png"));
+            GUI.color = C(Color.white);
+
+            if (pageOn && !_closing && !_inputBlocked && GUI.Button(headerRect, GUIContent.none, GUIStyle.none))
+            {
+                _corpseExpanded = !_corpseExpanded;
+            }
+
+            if (ToggleSwitch("enemyShowCorpses", masterTrack, showCorpses, !pageOn || _closing))
+            {
+                bool oldShow = showCorpses;
+                RecordUndo(() =>
+                {
+                    config.ShowCorpses = oldShow;
+                    config.Save();
+                });
+
+                config.ShowCorpses = !oldShow;
+                config.Save();
+            }
+
+            if (!_corpseExpanded)
+            {
+                return;
+            }
+
+            string[] keys = EnemyPageConfig.PresetFactionKeys;
+            bool rowsEnabled = active && !_closing;
+
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string key = keys[i];
+                EnemyPageConfig.FactionPreset preset = config.GetFaction(key);
+                float rowY = y + U(34f) + U(40f) * i;
+
+                GUI.Label(new Rect(x + U(16f), rowY, U(360f), U(40f)),
+                    EnemyPageConfig.PresetFactionName(key),
+                    Style(UInt(14f), active ? TextPrimary : Dim(TextPrimary)));
+
+                // 右侧从左到右：遮挡图标 + 遮挡开关；I/O 图标 + 显示开关
+                float visToggleX = toggleX;
+                float visIconX = visToggleX - U(8f) - U(18f);
+                float occToggleX = visIconX - U(14f) - U(44f);
+                float occIconX = occToggleX - U(8f) - U(18f);
+                float iconY = rowY + (U(40f) - U(18f)) * 0.5f;
+
+                DrawTintIcon(occIconX, iconY, "occlusion.png", rowsEnabled);
+                var occTrack = new Rect(occToggleX, rowY + U(8f), U(44f), U(24f));
+                if (ToggleSwitch("corpseOcc_" + key, occTrack, preset.CorpseOcclusion, !rowsEnabled))
+                {
+                    bool oldOcc = preset.CorpseOcclusion;
+                    RecordUndo(() =>
+                    {
+                        preset.CorpseOcclusion = oldOcc;
+                        config.Save();
+                    });
+
+                    preset.CorpseOcclusion = !oldOcc;
+                    config.Save();
+                }
+
+                DrawTintIcon(visIconX, iconY, "io.png", rowsEnabled);
+                var visTrack = new Rect(visToggleX, rowY + U(8f), U(44f), U(24f));
+                if (ToggleSwitch("corpseVis_" + key, visTrack, preset.CorpseVisible, !rowsEnabled))
+                {
+                    bool oldVis = preset.CorpseVisible;
+                    RecordUndo(() =>
+                    {
+                        preset.CorpseVisible = oldVis;
+                        config.Save();
+                    });
+
+                    preset.CorpseVisible = !oldVis;
+                    config.Save();
+                }
+            }
+        }
+
+        private static void DrawTintIcon(float x, float y, string iconFile, bool enabled)
+        {
+            Texture2D icon = UiTextures.FromResource(iconFile);
+            if (icon == null)
+            {
+                return;
+            }
+
+            GUI.color = C(enabled ? TextSecondary : Dim(TextSecondary));
+            GUI.DrawTexture(new Rect(x, y, U(18f), U(18f)), icon);
+            GUI.color = C(Color.white);
         }
 
         // ------------------------------------------------------------------ 物品预设（内联）

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using EFT;
 using UnityEngine;
 
@@ -39,6 +39,12 @@ namespace CAS.VisionHelper.Client
 
         /// <summary>是否为任务物品。</summary>
         internal bool IsQuestItem;
+
+        /// <summary>是否为敌人尸体标记（骷髅图标 + 灰色，按阵营使用独立的遮挡开关）。</summary>
+        internal bool IsCorpse;
+
+        /// <summary>尸体标记是否忽略遮挡剔除（由所属阵营的尸体遮挡开关决定）。</summary>
+        internal bool CorpseIgnoreOcclusion;
 
         /// <summary>是否为"进行中任务的地点"。</summary>
         internal bool IsQuestLocation;

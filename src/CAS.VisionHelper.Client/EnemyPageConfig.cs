@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Encodings.Web;
@@ -34,6 +34,9 @@ namespace CAS.VisionHelper.Client
         /// <summary>右下角刷新状态 HUD 是否跟踪本页的刷新节拍。</summary>
         public bool TrackRefresh { get; set; } = true;
 
+        /// <summary>"显示目标尸体"总开关：独立于启用敌人/队友标记的开关，控制是否标记被击杀目标的尸体。</summary>
+        public bool ShowCorpses { get; set; } = true;
+
         /// <summary>预设结构版本：2 = 已修复白色占位。</summary>
         public int PresetVersion { get; set; }
 
@@ -46,6 +49,12 @@ namespace CAS.VisionHelper.Client
             public bool Visible { get; set; } = true;
 
             public string Color { get; set; } = string.Empty;
+
+            /// <summary>该阵营的尸体标记是否显示（I/O 开关）。</summary>
+            public bool CorpseVisible { get; set; } = true;
+
+            /// <summary>该阵营的尸体标记是否启用遮挡剔除（遮挡图标开关）。</summary>
+            public bool CorpseOcclusion { get; set; } = true;
         }
 
         /// <summary>预设页里列出的阵营（键与 FactionKind 对应）。</summary>
@@ -387,6 +396,30 @@ namespace CAS.VisionHelper.Client
             }
 
             return ColorForKey(key, fallback);
+        }
+
+        /// <summary>该阵营尸体标记的显示开关（I/O）。</summary>
+        internal static bool IsCorpseVisible(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return true;
+            }
+
+            FactionPreset preset = Current.GetFaction(key);
+            return preset == null || preset.CorpseVisible;
+        }
+
+        /// <summary>该阵营尸体标记是否启用遮挡剔除。</summary>
+        internal static bool IsCorpseOcclusionEnabled(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return true;
+            }
+
+            FactionPreset preset = Current.GetFaction(key);
+            return preset == null || preset.CorpseOcclusion;
         }
 
         internal static string NormalizeMode(string value)

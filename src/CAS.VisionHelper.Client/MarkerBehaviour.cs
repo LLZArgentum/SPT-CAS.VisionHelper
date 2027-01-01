@@ -30,6 +30,8 @@ namespace CAS.VisionHelper.Client
         private const float EnemyTriangleOffset = 0.34f;
         private const float ItemTriangleOffset = 0.30f;
         private static readonly Vector3 ItemAnchorOffset = new Vector3(0f, 0.06f, 0f);
+        private static readonly Vector3 CorpseAnchorOffset = new Vector3(0f, 0.45f, 0f);
+        private static readonly Color CorpseMarkerColor = new Color(0.62f, 0.64f, 0.67f, 1f);
 
         // 任务地点：取区域中点，再把标记抬到地面上方一点，避免贴地看不清
         private static readonly Vector3 QuestLocationAnchorOffset = new Vector3(0f, 0.40f, 0f);
@@ -249,7 +251,7 @@ namespace CAS.VisionHelper.Client
                     }
                 }
 
-                if (!Policy.NeedsLineOfSight)
+                if (!Policy.NeedsLineOfSight && !AnyCorpseRequiresLineOfSight())
                 {
                     return;
                 }
@@ -450,6 +452,7 @@ namespace CAS.VisionHelper.Client
             if (Settings.EnemyMarkersEnabled == null || Settings.EnemyMarkersEnabled.Value)
             {
                 RefreshEnemies(world, me, mePos);
+                RefreshCorpses(world, me, mePos);
             }
 
             if (Settings.QuestItemMarkers != null && Settings.QuestItemMarkers.Value)
@@ -1474,6 +1477,280 @@ namespace CAS.VisionHelper.Client
         }
 
         /// <summary>
+        /// 目标尸体：遍历世界中出现过的玩家（GameWorld.AllPlayersEverExisted），
+        /// 取其 Corpse 并按阵营/角色（与存活敌人相同的分类）归类；
+        /// 受"显示目标尸体"总开关与各阵营的显示 / 遮挡开关独立控制，
+        /// 固定使用灰色骷髅标记。
+        /// </summary>
+        private void RefreshCorpses(GameWorld world, EFT.Player me, Vector3 mePos)
+        {
+            EnemyPageConfig config = EnemyPageConfig.Current;
+            if (config == null || !config.ShowCorpses)
+            {
+                return;
+            }
+
+            string myGroup = string.Empty;
+            try
+            {
+                Profile myProfile = me.Profile;
+                myGroup = myProfile != null ? EnemyClassifier.GroupOf(myProfile.Info) : string.Empty;
+            }
+            catch
+            {
+                myGroup = string.Empty;
+            }
+
+            Il2CppSystem.Collections.Generic.IEnumerable<Player> allPlayers = null;
+            try
+            {
+                allPlayers = world.AllPlayersEverExisted;
+            }
+            catch
+            {
+                allPlayers = null;
+            }
+
+            if (allPlayers == null)
+            {
+                return;
+            }
+
+            var enumerator = allPlayers.GetEnumerator();
+            try
+            {
+                while (enumerator != null && enumerator.MoveNext())
+                {
+                    Player player = enumerator.Current;
+                    if (player == null || player == me)
+                    {
+                        continue;
+                    }
+
+                    Corpse corpse = null;
+                    try
+                    {
+                        corpse = player.Corpse;
+                    }
+                    catch
+                    {
+                        corpse = null;
+                    }
+
+                    if (corpse == null)
+                    {
+                        continue;
+                    }
+
+                    bool active = true;
+                    try
+                    {
+                        var go = corpse.gameObject;
+                        active = go != null && go.activeSelf;
+                    }
+                    catch
+                    {
+                        active = false;
+                    }
+
+                    if (!active)
+                    {
+                        continue;
+                    }
+
+                    Transform anchor = null;
+                    try
+                    {
+                        anchor = corpse.TrackableTransform;
+                    }
+                    catch
+                    {
+                        anchor = null;
+                    }
+
+                    if (anchor == null)
+                    {
+                        try
+                        {
+                            anchor = corpse.transform;
+                        }
+                        catch
+                        {
+                            anchor = null;
+                        }
+                    }
+
+                    if (anchor == null)
+                    {
+                        continue;
+                    }
+
+                    ProfileInfo info = null;
+                    try
+                    {
+                        Profile profile = player.Profile;
+                        info = profile != null ? profile.Info : null;
+                    }
+                    catch
+                    {
+                        info = null;
+                    }
+
+                    string role = EnemyClassifier.RoleOf(info);
+                    if (role.Length > 0 && Policy.IgnoreRoles.Contains(role))
+                    {
+                        continue;
+                    }
+
+                    bool teammate = EnemyClassifier.IsTeammate(info, myGroup);
+                    if (teammate && !Policy.ShowTeammates)
+                    {
+                        continue;
+                    }
+
+                    string label;
+                    FactionKind kind;
+                    if (info != null)
+                    {
+                        kind = EnemyClassifier.Classify(info, out label);
+                    }
+                    else
+                    {
+                        // 拿不到 Profile 时退回尸体自身的 EPlayerSide
+                        kind = FactionKind.Scav;
+                        label = "SCAV";
+                        try
+                        {
+                            EPlayerSide side = corpse.Side;
+                            if (side == EPlayerSide.Usec)
+                            {
+                                kind = FactionKind.Usec;
+                                label = "USEC";
+                            }
+                            else if (side == EPlayerSide.Bear)
+                            {
+                                kind = FactionKind.Bear;
+                                label = "BEAR";
+                            }
+                        }
+                        catch
+                        {
+                            // 保持默认 SCAV
+                        }
+                    }
+
+                    string factionKey = EnemyPageConfig.KeyFor(kind, label);
+                    if (!EnemyPageConfig.IsCorpseVisible(factionKey))
+                    {
+                        continue;
+                    }
+
+                    Vector3 corpsePos;
+                    try
+                    {
+                        corpsePos = anchor.position;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    float distance;
+                    try
+                    {
+                        distance = Vector3.Distance(mePos, corpsePos + CorpseAnchorOffset);
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (distance > Policy.MaxDistance)
+                    {
+                        continue;
+                    }
+
+                    string corpseId = SafeProfileId(player);
+                    if (corpseId.Length == 0)
+                    {
+                        try
+                        {
+                            corpseId = "obj:" + corpse.GetInstanceID().ToString(
+                                System.Globalization.CultureInfo.InvariantCulture);
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+                    }
+
+                    string id = "corpse:" + corpseId;
+                    TargetInfo entry;
+                    if (!_cache.TryGetValue(id, out entry))
+                    {
+                        entry = new TargetInfo { Id = id };
+                        _cache[id] = entry;
+                    }
+
+                    entry.Player = player;
+                    entry.Anchor = anchor;
+                    entry.AnchorOffset = CorpseAnchorOffset;
+                    entry.TriangleOffset = EnemyTriangleOffset;
+                    entry.UseStaticPosition = false;
+                    entry.IsQuestItem = false;
+                    entry.IsQuestLocation = false;
+                    entry.IsCorpse = true;
+                    entry.CorpseIgnoreOcclusion = !EnemyPageConfig.IsCorpseOcclusionEnabled(factionKey);
+                    entry.Kind = kind;
+                    entry.Color = CorpseMarkerColor;
+                    entry.FactionLabel = label;
+                    entry.Name = Sanitize(EnemyClassifier.NameOf(info));
+                    entry.Teammate = teammate;
+
+                    BuildEnemyLabels(entry, teammate);
+                    _targets.Add(entry);
+                }
+            }
+            catch (Exception ex)
+            {
+                VisionHelperPlugin.Logger?.LogDebug($"{Tag} 扫描目标尸体异常：" + ex.Message);
+            }
+            finally
+            {
+                try
+                {
+                    enumerator?.Dispose();
+                }
+                catch
+                {
+                    // 忽略
+                }
+            }
+        }
+
+        /// <summary>当全局都关闭遮挡、但仍有可见阵营开启尸体遮挡时，仍需要运行视线判定。</summary>
+        private static bool AnyCorpseRequiresLineOfSight()
+        {
+            EnemyPageConfig config = EnemyPageConfig.Current;
+            if (config == null || !config.ShowCorpses)
+            {
+                return false;
+            }
+
+            string[] keys = EnemyPageConfig.PresetFactionKeys;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                EnemyPageConfig.FactionPreset preset = config.GetFaction(keys[i]);
+                if (preset != null && preset.CorpseVisible && preset.CorpseOcclusion)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// 任务物品：直接读游戏自己的 <c>GameWorld.QuestItemsList</c>，
         /// 这是本局地图上被视为"任务物品"的战利品集合，不需要自己解析任务条件。
         /// </summary>
@@ -2103,10 +2380,13 @@ namespace CAS.VisionHelper.Client
             {
                 TargetInfo target = _targets[i];
 
-                // 分类别判断：敌人 / 任务物品 / 任务地点各有独立的"无条件显示"开关
-                bool ignore = target.IsQuestLocation
-                    ? Policy.IgnoreQuestLocationOcclusion
-                    : target.IsQuestItem ? Policy.IgnoreQuestOcclusion : Policy.IgnoreOcclusion;
+                // 分类别判断：敌人 / 任务物品 / 任务地点各有独立的"无条件显示"开关；
+                // 尸体标记按所属阵营的"遮挡剔除"开关单独决定
+                bool ignore = target.IsCorpse
+                    ? target.CorpseIgnoreOcclusion
+                    : target.IsQuestLocation
+                        ? Policy.IgnoreQuestLocationOcclusion
+                        : target.IsQuestItem ? Policy.IgnoreQuestOcclusion : Policy.IgnoreOcclusion;
                 if (ignore)
                 {
                     _visible[target.Id] = true;
@@ -2148,7 +2428,12 @@ namespace CAS.VisionHelper.Client
                 bool raw;
                 try
                 {
-                    if (target.IsQuestItem || target.IsQuestLocation)
+                    if (target.IsCorpse)
+                    {
+                        Vector3 point = target.Anchor.position + target.AnchorOffset;
+                        raw = Occlusion.HasLineOfSight(camPos, point);
+                    }
+                    else if (target.IsQuestItem || target.IsQuestLocation)
                     {
                         Vector3 point = target.UseStaticPosition
                             ? target.StaticPosition + target.AnchorOffset
@@ -2676,9 +2961,11 @@ namespace CAS.VisionHelper.Client
                     }
                 }
 
-                bool requireLos = target.IsQuestLocation
-                ? Policy.RequireQuestLocationLineOfSight
-                : target.IsQuestItem ? Policy.RequireQuestLineOfSight : Policy.RequireLineOfSight;
+                bool requireLos = target.IsCorpse
+                    ? !target.CorpseIgnoreOcclusion
+                    : target.IsQuestLocation
+                        ? Policy.RequireQuestLocationLineOfSight
+                        : target.IsQuestItem ? Policy.RequireQuestLineOfSight : Policy.RequireLineOfSight;
 
                 if (requireLos)
                 {

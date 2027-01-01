@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -1043,8 +1043,10 @@ namespace CAS.VisionHelper.Client
             float absTop = y + U(186f);
             float refreshRows = _refreshExpanded ? U(28f) * 5f : 0f;
             float presetRows = _enemyPresetExpanded ? U(40f) * EnemyPageConfig.PresetFactionKeys.Length : 0f;
+            float corpseRows = _corpseExpanded ? U(40f) * EnemyPageConfig.PresetFactionKeys.Length : 0f;
             float contentHeight = U(40f) + U(38f) + refreshRows + U(8f) + U(38f) + U(38f) + U(38f)
-                                  + U(42f) + U(32f) + presetRows + U(48f) + U(12f);
+                                  + U(42f) + U(32f) + presetRows + U(12f) + U(32f) + corpseRows + U(12f)
+                                  + U(48f) + U(12f);
 
             var viewport = new Rect(0f, absTop, Screen.width, H - (absTop - y) - U(8f));
             BeginScrollArea(viewport, contentHeight, ref _enemyScroll);
@@ -1060,9 +1062,10 @@ namespace CAS.VisionHelper.Client
             float preciseY = distY + U(38f);
             float presetY = preciseY + U(42f);
             float factionY = presetY + U(32f);
-            float styleY = factionY + (_enemyPresetExpanded
+            float corpseY = factionY + (_enemyPresetExpanded
                 ? U(40f) * EnemyPageConfig.PresetFactionKeys.Length
                 : 0f) + U(12f);
+            float styleY = corpseY + U(32f) + corpseRows + U(12f);
 
             // 启用敌人/队友标记（热键 + 开关）—— 本身始终可用
             Badge(x, rowY + U(4f), "io.png");
@@ -1233,6 +1236,9 @@ namespace CAS.VisionHelper.Client
 
             // 预设配置（内联：名称 / 颜色 / 开关，不再单独页面）
             DrawEnemyPresetInline(x, presetY, on, titleColor, descColor);
+
+            // 显示目标尸体（总开关 + 抽屉：各阵营尸体标记的遮挡开关 / 显示开关）
+            DrawCorpseInline(x, corpseY, on);
 
             // 标记样式（简单 = 倒三角 / 标准 = 类型图标）
             DrawMarkerStyleRow(x, styleY, "enemyMarkerStyle",
