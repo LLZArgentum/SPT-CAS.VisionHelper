@@ -46,7 +46,7 @@
 - 可用物理内存全程在 **467–2,766 MB** 之间大幅波动。清空发生时常常正是可用内存较低的时候（例如 09:43:21 清空时可用仅 766 MB，前几秒只有约 525 MB）。
 - 早期另外测到 **缺页 24,970 次/秒、页输出 2,560 页/秒、页读入 229 页/秒** —— 系统在持续换页。
 - 低帧窗口与这套循环高度对应：当可用内存低时，工作集被清空后的“重新换入”需要几十秒，期间帧率长期停在 10–20；当清空后可用内存较充裕（如 09:44:25 清空后升到 2.3 GB 以上）或工作集刚被重建起来时，帧率会回到 30–40 fps。
-- **谁在清空？** 所有客户端插件 DLL 均不含 `EmptyWorkingSet` / `SetProcessWorkingSetSize` 调用，唯一对应项是 `SPT_Runtime/user/sptSettings/Game.ini` 的 `"AutoEmptyWorkingSet": true`（游戏内「自动清理内存」/ Clear memory）。EFT 元数据里也存在内存清理器相关成员：`RamCleanerEnabled`、`EmptyWorkingSetAsync`、`CollectIncrementalSweepAsync`、`EnterRaidMemoryMode`、`COLLECT_DELAY`、`_lastCollectTime`。该选项的官方提示写的是“在战局之间自动清理”，但实测在战局内每约 62 秒就执行一次。**下次进图前把它关掉（设为 false）做 A/B 对比，是成本最低、最可能直接见效的验证。**
+- **谁在清空？** 见第六节：确认是 **Process Lasso 15.0.2.18 的「智能内存整理（SmartTrim）」**。它的日志 `C://ProgramData//ProcessLasso//logs//processlasso.log` 中每条 `EscapeFromTarkov.exe [80] 整理` 的时间戳（09:42:18、09:43:21、09:44:23、09:45:25、09:46:28…）与上表的工作集断崖逐秒对应；配置 `SmartTrimIntervalMins=1` 让整理约每 62 秒运行一次。所有客户端插件 DLL 均不含 `EmptyWorkingSet` / `SetProcessWorkingSetSize` 调用。先前猜测的游戏内 `AutoEmptyWorkingSet`（`Game.ini` 中仍为 `true`）不是这些每分钟清空的执行者。
 
 ### 2. 后台内存占用把 16 GB 挤满
 
@@ -97,7 +97,7 @@
 
 ## 四、建议（按性价比排序）
 
-1. **关闭游戏内「自动清理内存」**（`设置 → 游戏 → 自动清理内存`；或退出游戏后把 `SPT_Runtime/user/sptSettings/Game.ini` 的 `"AutoEmptyWorkingSet": true` 改为 `false`）。这是目前最强的可疑项：实测战局内每约 62 秒清空一次工作集。改完进海关后看 `BepInEx/LogOutput.log` 的 `[性能]` 帧数是否不再出现成段 10–16，以及任务管理器里 EFT 工作集是否不再每分钟掉到 0.5 GB 以下。
+1. **在 Process Lasso 中关闭「智能内存整理」，或至少把游戏 / LSFG / SPT.Server 加入其排除项**（详见第六节）。这是每分钟清空游戏工作集的直接执行者；也可以在游戏内关闭「自动清理内存」作为额外保险，但目前没有证据表明它在战局内起作用。改完进海关后看 `BepInEx/LogOutput.log` 的 `[性能]` 帧数是否不再出现成段 10–16，以及任务管理器里 EFT 工作集是否不再每分钟掉到 0.5 GB 以下。
 2. **进图前释放内存（目标可用 ≥ 4 GB）**：退出 WorkBuddy（本体约 3.5 GB，关闭会结束当前助手会话）、网易云音乐（约 0.75 GB）、壁纸引擎、NVIDIA 叠加层（约 0.4 GB）以及多余浏览器 / 后台程序；长期最彻底的办法是把内存升到 32 GB。
 3. **处理 4 GB 显存超卖**：先**关闭 Lossless Scaling 帧生成**做一次对照（4 GB 卡上 EFT 已占 3.3–3.4 GB，LSFG 还要再占约 0.3 GB，主菜单就已出现 272 MB 共享显存溢出）。若仍想用 LSFG，可降低分辨率（1600×900 或 1280×720）或降低显存占用后再开；它在当前配置下正是最先被内存 / 显存压力打失效的一环。
 4. **（可选，之后再做）降低刷怪压力**：把 `BlackDivisionAllMaps` 的海关 / 街区 `Waves` 或 `EscortAmount` 调小 / 关闭，`KORD` 的 `maxBotCap.bigmap` / `tarkovstreets` 适当下调；可减少 CPU 与内存基线，但按本次数据它不是 10 帧掉帧的主因。
@@ -105,4 +105,55 @@
 
 ## 五、尚未做的验证
 
-- 未改动任何设置，因此「关闭 AutoEmptyWorkingSet 后工作集是否停止每分钟清空」尚未实测；建议下次海关对局前实施第 1 条，采样器已可复用（`C:/Users/LLZ_Argentum/AppData/Local/Temp/perfmon/mon.py`，参数为采样秒数）。
+- 尚未改动任何设置（截至 2027-01-02 10:00，Process Lasso 的智能内存整理仍在每约 62 秒整理一次，包括停在主菜单的 EscapeFromTarkov.exe）；「关闭智能内存整理后工作集是否停止每分钟清空、帧率是否回升」需修改配置后进一局海关实测。采样器可复用（`C:/Users/LLZ_Argentum/AppData/Local/Temp/perfmon/mon.py`，参数为采样秒数）。
+
+## 六、2027-01-02 10:00 追查结果：元凶是 Process Lasso 的智能内存整理
+
+用户提示本机装有 Process Lasso。检查确认正在运行 Process Lasso 15.0.2.18（Pro，安装于 `D://01Programs//01Tools//23ProcessLasso//Process Lasso`，核心服务 `ProcessGovernor` 常驻，安装时间 2027-01-01 22:33:57），数据目录 `C://ProgramData//ProcessLasso`（配置 `config\prolasso.ini`、日志 `logs\processlasso.log`）。
+
+### 6.1 直接证据：日志时间戳与工作集断崖逐秒吻合
+
+Process Lasso 日志中的「智能内存整理」记录与 6 分钟逐秒采样对照：
+
+| Process Lasso 日志（`EscapeFromTarkov.exe` 整理） | 采样中的 EFT 工作集（MB） |
+|---|---|
+| 09:42:18 已恢复 1,326 MB，工作组原为 1,825 MB → 现在 499 MB | 09:42:16=1,813 → 09:42:18=1,823 → 09:42:20=678 |
+| 09:43:21 已恢复 2,017 MB，2,740 → 723 MB | 09:43:19=2,733 → 09:43:21=633 → 09:43:23=860 |
+| 09:44:23 已恢复 1,394 MB，1,888 → 493 MB | 09:44:12=1,700–1,772 → 09:44:24=654–1,882 |
+| 09:45:25 已恢复 1,404 MB，1,819 → 414 MB | 09:45:24=1,809 → 09:45:25=368 → 09:45:27=518 |
+| 09:46:28 已恢复 1,344 MB，1,766 → 422 MB | 09:46:27=1,706 → 09:46:28=507 → 09:46:30=582 |
+
+- 该日志文件从 2027-01-01 22:33:58（安装）开始记录，至 2027-01-02 09:57:54 已累计整理 `EscapeFromTarkov.exe` **205 次**；整理事件间隔中位数 **61–62 秒**（范围 57–66 秒），与采样到的 61/64/60/63 秒完全一致。
+- 每次整理都发生在 `processgovernor.exe` 的「智能内存整理完成」事件之前，同一次通常还整理了 `WorkBuddy-app.exe`、`SPT.Server.exe`、`QwenWorkCN.exe` 等 WSS 超过 196 MB 的进程。
+- 对局窗口 09:20:42–09:49:36 内，**29 次智能内存整理全部执行了动作，每轮都整理了 EFT**：单次回收 648–5,570 MB（中位 1,823 MB），累计 **58.5 GB**；整理前 EFT 工作集中位 2,423 MB，整理后中位仅 493 MB。进图那一刻（09:20:42）一次回收 5,570 MB（6,565 → 994 MB）。
+- 即使现在停在主菜单，EFT（PID 2520）仍被每分钟整理一次：09:51:41 1,888→184 MB、09:52:43 1,748→474 MB、09:57:54 1,409→409 MB。
+
+### 6.2 相关配置（`C://ProgramData//ProcessLasso//config//prolasso.ini`）
+
+```ini
+[MemoryManagement]
+SmartTrimIsEnabled=true          ; 启用智能内存整理
+SmartTrimWorkingSetTrims=true    ; 整理工作集
+SmartTrimClearStandbyList=false
+SmartTrimClearFileCache=false
+SmartTrimExclusions=             ; 排除列表为空（游戏未被排除）
+SmartTrimAutoMinimumRAMLoad=65   ; 内存负载达到 65% 才自动触发 —— 战局里长期高于此值
+MinimumProcessWSSInMb=196        ; WSS 超过 196 MB 的进程都会被整理
+SmartTrimIntervalMins=1          ; 每 1 分钟执行一次
+```
+
+### 6.3 Process Lasso 的其他行为（均非本次掉帧主因）
+
+- **ProBalance**：对 `EscapeFromTarkov.exe` 共触发 3 次临时降优先级（`[44] ProBalance 暂时降低了进程优先级`）：2027-01-01 22:39:45→22:39:56（11 秒）、22:40:07→22:48:18（8 分 11 秒，进程转入前台后结束）、2027-01-02 09:25:52→09:25:54（2 秒）。本次海关对局中仅 09:25:52 的两秒，不在 6 分钟采样的低谷时段；但切到后台时游戏可能被降为低于正常优先级，建议一并排除。另 `spt.server.exe`（08:31:59–08:32:02）与 `qwenworkcn.exe` 也被短暂抑制过。
+- **电源计划**：`[GamingMode] GamingModeEnabled=false`；仅 2027-01-01 22:39 因 Epic Online Services（`eosbootstrapper.exe` / `eosoverlayrenderer-win64-shipping.exe`）的默认请求短暂切到 Bitsum Highest Performance 又切回高性能。当前活动方案为「高性能」，本次对局期间没有电源计划切换。
+- **CPU 亲和性 / 优先级 / 限制规则**：`[ProcessDefaults]` 的 `NamedAffinities`、`DefaultPriorities`、`DefaultAffinitiesEx`、`CPUThrottles`、`CPULimitRules`、`WatchdogRules2` 均为空。当前 EFT 优先级 Normal、亲和性 `0xFFF`（全部 12 线程）。没有发现 Process Lasso 限制游戏 CPU 的证据。
+- **LosslessScaling.exe 也被整理过 3 次**：22:42:06（314→13 MB）、23:12:06（201→14 MB）、08:27:05（276→14 MB）—— 帧生成进程的工作集被清空同样可能导致瞬时抓帧卡顿 / 失效，应一并排除。
+
+### 6.4 处理方案
+
+- **方案 A（推荐）**：关闭 Process Lasso 的智能内存整理。GUI：Process Lasso 主界面 →「选项」→「智能内存整理」→ 取消「启用智能内存整理」（或进入「智能内存整理选项...」取消勾选「启用智能内存整理」/「清理工作集」并确定）。也可直接改配置：把 `[MemoryManagement]` 的 `SmartTrimIsEnabled=true` 改为 `false`，然后重启 `ProcessGovernor` 服务（或重启 Process Lasso）。
+- **方案 B（保留 SmartTrim，只排除游戏相关进程）**：调用同一处「智能内存整理选项...」→「配置排除项...」（或主界面右键进程 →「从智能内存整理中排除」），加入 `EscapeFromTarkov.exe`、`LosslessScaling.exe`、`SPT.Server.exe`（如不希望助手被打断，再加 `WorkBuddy-app.exe`）。
+- **不推荐仅调阈值**：把 `SmartTrimIntervalMins` 调大只能降低整理频率（卡顿依旧、间隔变长）；调高 `SmartTrimAutoMinimumRAMLoad` 在 16 GB 机器跑 EFT 时基本仍会触发（内存负载长期高于 65%）。
+- **ProBalance**：建议在「选项 → ProBalance → 配置排除项」中加入 `EscapeFromTarkov.exe`（以及 `LosslessScaling.exe`），避免切后台时被降优先级；即便不改，其影响也远小于 SmartTrim。
+- **预期**：关闭后 EFT 工作集将不再每分钟从 1.5–6.5 GB 跌到 0.4–0.7 GB，省去每分钟一次的大规模换页与重新换入；但由于 16 GB 物理内存对 EFT 的 15–18 GB 提交仍然吃紧，释放后台内存（WorkBuddy / 云音乐 / 壁纸引擎 / NVIDIA 叠加层）与 4 GB 显存压力（LSFG）仍是配套项。
+
