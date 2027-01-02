@@ -157,3 +157,16 @@ SmartTrimIntervalMins=1          ; 每 1 分钟执行一次
 - **ProBalance**：建议在「选项 → ProBalance → 配置排除项」中加入 `EscapeFromTarkov.exe`（以及 `LosslessScaling.exe`），避免切后台时被降优先级；即便不改，其影响也远小于 SmartTrim。
 - **预期**：关闭后 EFT 工作集将不再每分钟从 1.5–6.5 GB 跌到 0.4–0.7 GB，省去每分钟一次的大规模换页与重新换入；但由于 16 GB 物理内存对 EFT 的 15–18 GB 提交仍然吃紧，释放后台内存（WorkBuddy / 云音乐 / 壁纸引擎 / NVIDIA 叠加层）与 4 GB 显存压力（LSFG）仍是配套项。
 
+## 七、2027-01-02 11:29 商人访问场景 5 fps 事件（SmartTrim 排除项漏掉 EscapeFromTarkov.exe）
+
+用户报告在「商人访问场景」内帧率仅 5、LSFG 不工作。11:31–11:37 只读取证：
+
+- **帧率**：模组 `[性能]` 窗口（按每行时长反推时刻）：11:27:40 仍 75.5 fps → 11:27:50 起进入商人场景后 42–53 fps → 11:28:50 25.4 → **11:29:00 起持续 4.1–5.8 fps（约 5.1）**；12:34 把游戏切到前台实测 26 秒仍为 4.6–5.2 fps，说明不是后台降频（当前前台已恢复为 WorkBuddy）。
+- **Process Lasso 配置（11:30 读取）**：`SmartTrimExclusions=workbuddy-app.exe,spt.server.exe,losslessscaling.exe` —— **唯独没有 escapefromtarkov.exe**。用户 10:14 手动修改配置时同时加入了 `DefaultPriorities=escapefromtarkov.exe,high`、`DefaultAffinitiesEx=escapefromtarkov.exe,0,0-7`、`AutomaticGamingModeProcessPaths=escapefromtarkov.exe`；当前 EFT 优先级 High、亲和性 0xFF（8 个 P 核线程）。
+- **SmartTrim 仍在只整理 EFT**：10:07–11:36 共整理 EFT 80 余次（每 ~61 s 一次）；商人场景期间 11:28:21（3,206→281 MB）、11:29:23（2,662→157 MB）、11:30:24（957→141 MB）、11:31:26（340→140 MB）、11:32:27（344→133 MB）、11:33:29（328→142 MB）、11:34:30（677→434 MB，部分回收）、11:35:32、11:36:33……每次「已整理 1 个进程」，即只有 EFT 一个进程被整理。
+- **内存**：EFT 私有提交 20,996 MB（21 GB，16 GB 物理内存装不下），工作集仅 140–800 MB；逐秒采样（`docs/perf-2027-01-02/trader-scene-samples.csv`，11:31:36–11:32:16）WS 246→331 MB 缓慢回升（约 2.4 MB/s），可用内存 2.6–3.0 GB。11:28:21 的整理（WS 3.2 GB→281 MB）发生在进入商人场景的加载过程中，随后 11:28:50 帧率 25、11:29:00 起跌到 5 fps；此后每分钟整理让 WS 无法重建到场景所需规模。
+- **CPU 并非整机占满**：总 CPU 32–55%（12 线程），P 核 0–7 负载约 70/50/60/21/66/6/63/5%，E 核 8–11 仅 20–28%。EFT 占约 185–215%（≈1.9 核），集中在两个线程：tid 24724（无名、AboveNormal、开机即存在、约 88% 单核）与 tid 25112 `UnityGfxDeviceWorker`（约 84%）；`Unity Main Thread`（tid 5796）仅 4.7% 且处于等待；tid 22044（Highest，11:13 创建）8%。
+- **GPU / 磁盘**：nvidia-smi 报 51–68% / 27 W / 2,032 MHz / 2,538 MB（Good 阶段为 55–69 W），但 Windows `GPU Engine` 计数 EFT 3D 引擎仅约 7%，磁盘读 53 KB/s、Pages Input 13/s（软缺页 26.8k/s）——显卡与磁盘均在等待，瓶颈在 EFT 的 CPU 侧渲染线程。
+- **LSFG**：LosslessScaling.exe（PID 21204）运行中，但在游戏于前台的 26 秒采样里 CPU 恒为 0.0%（未在生成帧）；它未被 SmartTrim 整理（已在排除列表）。停止出帧与基础帧率仅 5 的时点一致。
+- **日志**：5 fps 期间（11:30 之后）客户端除 CAS `[性能]` 外几乎无任何行；无 mod 报错/刷屏；CAS 帧时 0.00–0.06 ms/帧、OnGUI 0.0–0.2 ms/s，非本模组。进入商人场景时（window 1166/1172）有 `assortment updated`、`sceneLoaded`、AnimSeqPlayer 字幕/口型动画日志；`VendorScenePresets` 相关 NullReference 仅出现在 window 130/866/1107（更早的商人场景尝试），本次 11:29 前后没有出现。11:27:50 帧率从 75 降到 42–53 与进入场景/播放对话吻合，但对话日志 11:29:51 后已停止，5 fps 持续存在。
+- **结论**：最直接且已确证的异常是 Process Lasso SmartTrim 排除列表漏掉了 EscapeFromTarkov.exe，导致进入内存需求更高的商人场景时 EFT 工作集被每分钟清空到 140–430 MB（私有提交 21 GB），游戏陷入换页/重建工作集的停滞；这与海关一局的根因相同且更极端（本轮只整理 EFT 一个进程）。需用户把 `escapefromtarkov.exe` 加入 SmartTrim 排除项（或关闭 SmartTrim）后退出/重进商人场景验证；若排除生效、工作集恢复至数 GB 后仍为 5 fps，则再排查商人场景本身（UnityGfxDeviceWorker / 无名的 AboveNormal 线程自旋）及模组因素。`DefaultPriorities=escapefromtarkov.exe,high` 与 `DefaultAffinitiesEx=escapefromtarkov.exe,0,0-7` 施加的 High 优先级与 8 线程亲和性目前看不是原因（当时核心并未满载、E 核闲置）。
