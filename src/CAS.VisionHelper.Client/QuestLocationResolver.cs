@@ -23,6 +23,20 @@ namespace CAS.VisionHelper.Client
     {
         internal string Name;
         internal bool Story;
+
+        /// <summary>
+        /// 要求该物品的全部任务（仅"任务需求物品"映射会填充）。
+        /// 用于「任务管理」按支线任务开关标记：禁用某个任务后，仍显示其它启用任务 / 主线剧情的归属）。
+        /// </summary>
+        internal List<QuestItemOwnerRef> Refs;
+    }
+
+    /// <summary>要求某件"任务需求物品"的单个任务。</summary>
+    internal sealed class QuestItemOwnerRef
+    {
+        internal string QuestId;
+        internal string Name;
+        internal bool Story;
     }
 
     /// <summary>
@@ -138,6 +152,85 @@ namespace CAS.VisionHelper.Client
             return _requiredItemMap;
         }
 
+        /// <summary>
+        /// 供「任务管理」使用：返回进行中的支线任务里、存在未完成"上交 / 寻找"物品条件的任务列表
+        /// （按任务去重，ItemCount 为该任务当前要求的物品模板数量）。
+        /// 只读任务簿，不依赖场景对象，可在主菜单 / 藏身处 / 战局中调用。
+        /// </summary>
+        internal static List<RequiredQuestEntry> CollectSideRequiredQuests(EFT.Quests.QuestController controller)
+        {
+            var result = new List<RequiredQuestEntry>();
+            if (controller == null)
+            {
+                return result;
+            }
+
+            try
+            {
+                var raw = new List<RawTask>(8);
+                var itemMap = new Dictionary<string, QuestItemOwnerInfo>(StringComparer.OrdinalIgnoreCase);
+                var requiredMap = new Dictionary<string, QuestItemOwnerInfo>(StringComparer.OrdinalIgnoreCase);
+                int activeQuests = 0;
+                int zoneConditionCount = 0;
+                int conditionTotal = 0;
+                int chapterCount = 0;
+                int storyQuests = 0;
+                string keysSample = null;
+                CollectQuestTasks(controller, raw, itemMap, requiredMap, ref activeQuests, ref zoneConditionCount,
+                    ref conditionTotal, ref chapterCount, ref storyQuests, ref keysSample);
+
+                var byId = new Dictionary<string, RequiredQuestEntry>(StringComparer.OrdinalIgnoreCase);
+                foreach (KeyValuePair<string, QuestItemOwnerInfo> kv in requiredMap)
+                {
+                    QuestItemOwnerInfo owner = kv.Value;
+                    if (owner == null || owner.Refs == null)
+                    {
+                        continue;
+                    }
+
+                    for (int i = 0; i < owner.Refs.Count; i++)
+                    {
+                        QuestItemOwnerRef r = owner.Refs[i];
+                        if (r == null || r.Story || string.IsNullOrEmpty(r.QuestId))
+                        {
+                            continue;
+                        }
+
+                        RequiredQuestEntry entry;
+                        if (!byId.TryGetValue(r.QuestId, out entry) || entry == null)
+                        {
+                            entry = new RequiredQuestEntry
+                            {
+                                QuestId = r.QuestId,
+                                Name = string.IsNullOrEmpty(r.Name) ? "支线任务" : r.Name,
+                                ItemCount = 0
+                            };
+                            byId[r.QuestId] = entry;
+                        }
+
+                        entry.ItemCount++;
+                    }
+                }
+
+                foreach (KeyValuePair<string, RequiredQuestEntry> kv in byId)
+                {
+                    result.Add(kv.Value);
+                }
+
+                result.Sort((a, b) =>
+                {
+                    int c = string.Compare(a.Name, b.Name, StringComparison.CurrentCulture);
+                    return c != 0 ? c : string.CompareOrdinal(a.QuestId, b.QuestId);
+                });
+            }
+            catch (Exception ex)
+            {
+                VisionHelperPlugin.Logger?.LogDebug("[任务管理] 读取进行中支线任务失败：" + ex.Message);
+            }
+
+            return result;
+        }
+
         private static void EnsureFresh(EFT.Player me, float now)
         {
             if (_placements == null || now >= _nextRefreshAt)
@@ -160,9 +253,19 @@ namespace CAS.VisionHelper.Client
             int storyQuests = 0;
             string keysSample = null;
 
+            EFT.Quests.QuestController controller = null;
             try
             {
-                CollectQuestTasks(me, raw, itemMap, requiredMap, ref activeQuests, ref zoneConditionCount,
+                controller = me != null ? me.QuestController : null;
+            }
+            catch
+            {
+                controller = null;
+            }
+
+            try
+            {
+                CollectQuestTasks(controller, raw, itemMap, requiredMap, ref activeQuests, ref zoneConditionCount,
                     ref conditionTotal, ref chapterCount, ref storyQuests, ref keysSample);
             }
             catch (Exception ex)
@@ -258,21 +361,11 @@ namespace CAS.VisionHelper.Client
             }
         }
 
-        private static void CollectQuestTasks(EFT.Player me, List<RawTask> raw,
+        private static void CollectQuestTasks(EFT.Quests.QuestController controller, List<RawTask> raw,
             Dictionary<string, QuestItemOwnerInfo> itemMap, Dictionary<string, QuestItemOwnerInfo> requiredMap,
             ref int activeQuests, ref int zoneConditionCount,
             ref int conditionTotal, ref int chapterCount, ref int storyQuests, ref string keysSample)
         {
-            EFT.Quests.QuestController controller;
-            try
-            {
-                controller = me.QuestController;
-            }
-            catch
-            {
-                return;
-            }
-
             if (controller == null)
             {
                 return;
@@ -523,7 +616,7 @@ namespace CAS.VisionHelper.Client
                                 continue;
                             }
 
-                            CollectRequiredItemDeep(quest, displayName, isStory, condition, 0, false, requiredMap);
+                            CollectRequiredItemDeep(quest, questId, displayName, isStory, condition, 0, false, requiredMap);
                         }
                     }
                 }
@@ -1551,8 +1644,8 @@ namespace CAS.VisionHelper.Client
         /// 收集"任务需求物品"：只取进行中任务里尚未完成的上交 / 寻找条件（HandoverItem / FindItem），
         /// 排除货币模板；专有任务物品（QuestItem）由调用方在扫描战利品时过滤。
         /// </summary>
-        private static void CollectRequiredItemDeep(EFT.Quests.Quest quest, string questName, bool isStory,
-            EFT.Quests.Condition condition, int depth, bool parentDone,
+        private static void CollectRequiredItemDeep(EFT.Quests.Quest quest, string questId, string questName,
+            bool isStory, EFT.Quests.Condition condition, int depth, bool parentDone,
             Dictionary<string, QuestItemOwnerInfo> requiredMap)
         {
             if (condition == null || depth > 5 || requiredMap == null)
@@ -1574,8 +1667,10 @@ namespace CAS.VisionHelper.Client
                     return;
                 }
 
-                TraverseRequiredCollection(quest, questName, isStory, counter.Conditions, depth + 1, requiredMap);
-                TraverseRequiredCollection(quest, questName, isStory, condition.ChildConditions, depth + 1, requiredMap);
+                TraverseRequiredCollection(quest, questId, questName, isStory, counter.Conditions, depth + 1,
+                    requiredMap);
+                TraverseRequiredCollection(quest, questId, questName, isStory, condition.ChildConditions, depth + 1,
+                    requiredMap);
                 return;
             }
 
@@ -1620,12 +1715,12 @@ namespace CAS.VisionHelper.Client
                     continue;
                 }
 
-                AddItemQuest(requiredMap, templateId, questName, isStory);
+                AddRequiredItemQuest(requiredMap, templateId, questId, questName, isStory);
             }
         }
 
-        private static void TraverseRequiredCollection(EFT.Quests.Quest quest, string questName, bool isStory,
-            Diz.Binding.BindableList<EFT.Quests.Condition> collection, int depth,
+        private static void TraverseRequiredCollection(EFT.Quests.Quest quest, string questId, string questName,
+            bool isStory, Diz.Binding.BindableList<EFT.Quests.Condition> collection, int depth,
             Dictionary<string, QuestItemOwnerInfo> requiredMap)
         {
             if (collection == null)
@@ -1655,7 +1750,7 @@ namespace CAS.VisionHelper.Client
                     continue;
                 }
 
-                CollectRequiredItemDeep(quest, questName, isStory, child, depth, false, requiredMap);
+                CollectRequiredItemDeep(quest, questId, questName, isStory, child, depth, false, requiredMap);
             }
         }
 
@@ -2057,6 +2152,79 @@ namespace CAS.VisionHelper.Client
 
             // 多个任务要求同一物品：全部列出，用 " / " 连接（不再限制为两个）
             existing.Name = existing.Name + " / " + questName;
+        }
+
+        /// <summary>
+        /// "任务需求物品"映射专用：除合并显示名 / 主线标记外，还记录要求该物品的每个任务（QuestId），
+        /// 供「任务管理」按支线任务分别启用 / 禁用标记。
+        /// </summary>
+        private static void AddRequiredItemQuest(Dictionary<string, QuestItemOwnerInfo> map, string templateId,
+            string questId, string questName, bool isStory)
+        {
+            if (string.IsNullOrEmpty(templateId) || string.IsNullOrEmpty(questName))
+            {
+                return;
+            }
+
+            QuestItemOwnerInfo existing;
+            if (!map.TryGetValue(templateId, out existing) || existing == null)
+            {
+                existing = new QuestItemOwnerInfo { Name = questName, Story = isStory };
+                map[templateId] = existing;
+            }
+            else
+            {
+                // 只要有一个主线任务要求该物品，颜色类别就按主线剧情显示
+                if (isStory)
+                {
+                    existing.Story = true;
+                }
+
+                // 泛化名称（主线剧情 / 支线任务）让位给具体的章节名 / 任务名
+                bool existingGeneric = IsGenericQuestName(existing.Name);
+                bool newGeneric = IsGenericQuestName(questName);
+                if (existingGeneric && !newGeneric)
+                {
+                    existing.Name = questName;
+                }
+                else if (!newGeneric && !ContainsQuestName(existing.Name, questName))
+                {
+                    // 多个任务要求同一物品：全部列出，用 " / " 连接
+                    existing.Name = existing.Name + " / " + questName;
+                }
+            }
+
+            if (existing.Refs == null)
+            {
+                existing.Refs = new List<QuestItemOwnerRef>(2);
+            }
+
+            for (int i = 0; i < existing.Refs.Count; i++)
+            {
+                QuestItemOwnerRef r = existing.Refs[i];
+                if (r == null)
+                {
+                    continue;
+                }
+
+                bool same = !string.IsNullOrEmpty(questId)
+                    ? string.Equals(r.QuestId, questId, StringComparison.OrdinalIgnoreCase)
+                    : string.IsNullOrEmpty(r.QuestId) && string.Equals(r.Name, questName, StringComparison.Ordinal)
+                      && r.Story == isStory;
+                if (same)
+                {
+                    r.Name = questName;
+                    r.Story = r.Story || isStory;
+                    return;
+                }
+            }
+
+            existing.Refs.Add(new QuestItemOwnerRef
+            {
+                QuestId = questId ?? string.Empty,
+                Name = questName,
+                Story = isStory
+            });
         }
 
         private static bool IsGenericQuestName(string name)

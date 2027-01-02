@@ -65,6 +65,12 @@ namespace CAS.VisionHelper.Client
         private bool _loggedRequiredScan;
         private readonly HashSet<string> _unmatchedQuestItemTemplates = new HashSet<string>(StringComparer.Ordinal);
 
+        // 「任务管理」按支线任务过滤后的需求物品归属缓存（随需求映射 / 配置 / 类别开关变化重建）
+        private Dictionary<string, QuestItemOwnerInfo> _requiredEffective;
+        private Dictionary<string, QuestItemOwnerInfo> _requiredEffectiveSource;
+        private int _requiredEffectiveRev = -1;
+        private int _requiredEffectiveFlags = -1;
+
         private static float _lastErrorAt;
         private static GUIStyle _hudStyle;
 
@@ -431,6 +437,10 @@ namespace CAS.VisionHelper.Client
                 _loggedQuestScan = false;
                 _loggedRequiredScan = false;
                 _unmatchedQuestItemTemplates.Clear();
+                _requiredEffective = null;
+                _requiredEffectiveSource = null;
+                _requiredEffectiveRev = -1;
+                _requiredEffectiveFlags = -1;
                 _transitCache = null;
                 _nextTransitScanAt = 0f;
                 _transitScanAttempts = 0;
@@ -2010,6 +2020,24 @@ namespace CAS.VisionHelper.Client
                 return 0;
             }
 
+            // 按「任务管理」里各支线任务的启用状态过滤归属（主线剧情归属始终参与）
+            int flags = (storyVisible ? 1 : 0) | (sideVisible ? 2 : 0);
+            int configRev = RequiredQuestConfig.Revision;
+            if (!ReferenceEquals(_requiredEffectiveSource, requiredMap) || _requiredEffectiveRev != configRev
+                || _requiredEffectiveFlags != flags)
+            {
+                _requiredEffective = BuildEffectiveRequiredMap(requiredMap, storyVisible, sideVisible);
+                _requiredEffectiveSource = requiredMap;
+                _requiredEffectiveRev = configRev;
+                _requiredEffectiveFlags = flags;
+            }
+
+            Dictionary<string, QuestItemOwnerInfo> effectiveMap = _requiredEffective;
+            if (effectiveMap == null || effectiveMap.Count == 0)
+            {
+                return 0;
+            }
+
             var lootItems = world.LootItems;
             if (lootItems == null)
             {
@@ -2053,16 +2081,13 @@ namespace CAS.VisionHelper.Client
                 }
 
                 QuestItemOwnerInfo owner;
-                if (!requiredMap.TryGetValue(templateId, out owner) || owner == null)
+                if (!effectiveMap.TryGetValue(templateId, out owner) || owner == null)
                 {
                     continue;
                 }
 
+                // 类别开关与「任务管理」的支线任务禁用已在 BuildEffectiveRequiredMap 中过滤
                 bool story = owner.Story;
-                if (story ? !storyVisible : !sideVisible)
-                {
-                    continue;
-                }
 
                 // 专有任务物品仍由任务物品标记处理，避免重复标记
                 if (IsDedicatedQuestLoot(loot))
@@ -2160,6 +2185,135 @@ namespace CAS.VisionHelper.Client
             }
 
             return matched;
+        }
+
+        /// <summary>
+        /// 按「任务管理」里各支线任务的启用状态，把原始需求映射过滤成实际要显示的归属：
+        ///   · 主线剧情归属始终参与（不受任务管理影响）；
+        ///   · 支线任务归属仅在启用时参与；
+        ///   · 同一物品被多个任务要求时，用剩余启用任务的名称重新合并显示名；全部被禁用则整条隐藏；
+        ///   · 只要仍有主线剧情要求，颜色类别仍按主线剧情。
+        /// </summary>
+        private static Dictionary<string, QuestItemOwnerInfo> BuildEffectiveRequiredMap(
+            Dictionary<string, QuestItemOwnerInfo> requiredMap, bool storyVisible, bool sideVisible)
+        {
+            var result = new Dictionary<string, QuestItemOwnerInfo>(StringComparer.OrdinalIgnoreCase);
+            if (requiredMap == null)
+            {
+                return result;
+            }
+
+            foreach (KeyValuePair<string, QuestItemOwnerInfo> kv in requiredMap)
+            {
+                QuestItemOwnerInfo owner = kv.Value;
+                if (owner == null)
+                {
+                    continue;
+                }
+
+                bool story;
+                string name;
+
+                if (owner.Refs == null || owner.Refs.Count == 0)
+                {
+                    // 没有逐任务信息（旧数据兜底）：保持原有行为
+                    story = owner.Story;
+                    name = owner.Name;
+                }
+                else
+                {
+                    bool anyStory = false;
+                    bool anySide = false;
+                    string combined = null;
+                    for (int i = 0; i < owner.Refs.Count; i++)
+                    {
+                        QuestItemOwnerRef r = owner.Refs[i];
+                        if (r == null)
+                        {
+                            continue;
+                        }
+
+                        bool enabled = r.Story || RequiredQuestConfig.IsEnabled(r.QuestId);
+                        if (!enabled)
+                        {
+                            continue;
+                        }
+
+                        if (r.Story)
+                        {
+                            anyStory = true;
+                        }
+                        else
+                        {
+                            anySide = true;
+                        }
+
+                        AppendRequiredOwnerName(ref combined, r.Name, r.Story);
+                    }
+
+                    if (!anyStory && !anySide)
+                    {
+                        continue;
+                    }
+
+                    story = anyStory;
+                    name = combined;
+                    if (string.IsNullOrEmpty(name) || IsGenericOwnerName(name))
+                    {
+                        name = story ? "主线剧情" : "支线任务";
+                    }
+                }
+
+                if (story ? !storyVisible : !sideVisible)
+                {
+                    continue;
+                }
+
+                result[kv.Key] = new QuestItemOwnerInfo { Name = name, Story = story };
+            }
+
+            return result;
+        }
+
+        private static void AppendRequiredOwnerName(ref string combined, string name, bool story)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                name = story ? "主线剧情" : "支线任务";
+            }
+
+            if (IsGenericOwnerName(name))
+            {
+                if (string.IsNullOrEmpty(combined))
+                {
+                    combined = name;
+                }
+
+                return;
+            }
+
+            if (string.IsNullOrEmpty(combined) || IsGenericOwnerName(combined))
+            {
+                combined = name;
+                return;
+            }
+
+            string[] parts = combined.Split(new[] { " / " }, StringSplitOptions.None);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (string.Equals(parts[i], name, StringComparison.Ordinal))
+                {
+                    return;
+                }
+            }
+
+            combined = combined + " / " + name;
+        }
+
+        private static bool IsGenericOwnerName(string name)
+        {
+            return string.Equals(name, "主线剧情", StringComparison.Ordinal)
+                   || string.Equals(name, "支线任务", StringComparison.Ordinal);
         }
 
         private static bool IsDedicatedQuestLoot(LootItem loot)

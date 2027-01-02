@@ -293,6 +293,28 @@ namespace CAS.VisionHelper.Client
 
             y += detailH + U(12f);
 
+            // 「任务需求物品」专属：任务管理入口（按支线任务启用 / 禁用需求物品标记）
+            if (key == "SideRequiredItem")
+            {
+                float manageH = U(46f);
+                var manage = new Rect(ix, y, iw, manageH);
+                DsSq(manage, 12f, Divider, NCard);
+                DsSq(manage.x + di, manage.y + di, manage.width - di * 2f, manage.height - di * 2f, 11f, Surface2, NCard);
+                var mIcon = new Rect(manage.x + U(12f), manage.y + (manageH - U(30f)) * 0.5f, U(30f), U(30f));
+                DsIconBadge(mIcon, "flag.png", Surface3, TextSecondary, 9f, NControl, 0.50f);
+                DsLabel(manage.x + U(50f), manage.center.y - U(17f), iw - U(140f), U(18f), "任务管理", 11.5f,
+                    TextPrimary, true);
+                DsLabel(manage.x + U(50f), manage.center.y + U(1f), iw - U(140f), U(16f), "按支线任务启用 / 禁用需求物品标记",
+                    9.5f, TextSecondary, false, TextAnchor.MiddleLeft, false, true);
+                var gotoManage = new Rect(manage.xMax - U(12f) - U(72f), manage.center.y - U(14f), U(72f), U(28f));
+                if (DsButton(gotoManage, "管理", false, _closing || _inputBlocked, null, 9f))
+                {
+                    OpenRequiredQuestManager();
+                }
+
+                y += manageH + U(10f);
+            }
+
             // 自定义物品配置入口
             float customH = U(48f);
             var custom = new Rect(ix, y, iw, customH);

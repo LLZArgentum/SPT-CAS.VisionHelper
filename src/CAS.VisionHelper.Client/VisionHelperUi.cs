@@ -248,6 +248,7 @@ namespace CAS.VisionHelper.Client
                 AddItemModalOpen = false;
                 QueryWindowOpen = false;
                 QuerySettingsOpen = false;
+                RequiredQuestManagerOpen = false;
 
                 MarkerBehaviour.EnsureMarkerVisible();
 
@@ -319,6 +320,11 @@ namespace CAS.VisionHelper.Client
                 CloseQueryWindow();
             }
 
+            if (RequiredQuestManagerOpen)
+            {
+                CloseRequiredQuestManager();
+            }
+
             CancelPositionEdit();
 
             Cursor.visible = _savedCursorVisible;
@@ -358,6 +364,7 @@ namespace CAS.VisionHelper.Client
             _styleTipOpen = false;
             ColorModalOpen = false;
             AddItemModalOpen = false;
+            RequiredQuestManagerOpen = false;
 
             if (page == PageEnemyPreset)
             {
@@ -426,7 +433,8 @@ namespace CAS.VisionHelper.Client
                 }
 
                 _hoverAny = false;
-                _inputBlocked = _dropdownId != null || ColorModalOpen || AddItemModalOpen || QueryWindowOpen;
+                _inputBlocked = _dropdownId != null || ColorModalOpen || AddItemModalOpen || QueryWindowOpen
+                                || RequiredQuestManagerOpen;
 
                 if (!_closing)
                 {
@@ -475,7 +483,12 @@ namespace CAS.VisionHelper.Client
                 else if (Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape
                     && Time.unscaledTime - _captureEndedAt > 0.25f)
                 {
-                    if (QueryWindowOpen)
+                    if (RequiredQuestManagerOpen)
+                    {
+                        CloseRequiredQuestManager();
+                        Event.current.Use();
+                    }
+                    else if (QueryWindowOpen)
                     {
                         HandleQueryEscape();
                         Event.current.Use();
@@ -504,10 +517,11 @@ namespace CAS.VisionHelper.Client
                 DrawWindowBackground();
                 DrawSidebar();
                 DrawContent();
-                _drawingOverlay = ColorModalOpen || AddItemModalOpen || QueryWindowOpen;
+                _drawingOverlay = ColorModalOpen || AddItemModalOpen || QueryWindowOpen || RequiredQuestManagerOpen;
                 DrawColorModal();
                 DrawAddItemModal();
                 DrawQueryOverlay();
+                DrawRequiredQuestOverlay();
                 DrawTooltip();
                 _drawingOverlay = false;
 
@@ -2224,7 +2238,7 @@ namespace CAS.VisionHelper.Client
 
         private static void HandleDrag()
         {
-            if (QueryWindowOpen)
+            if (QueryWindowOpen || RequiredQuestManagerOpen)
             {
                 _dragging = false;
                 return;
