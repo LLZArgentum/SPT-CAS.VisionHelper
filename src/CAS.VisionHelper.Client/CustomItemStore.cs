@@ -24,6 +24,9 @@ namespace CAS.VisionHelper.Client
             public string Color { get; set; } = "FFFFFF";
 
             public bool Visible { get; set; } = true;
+
+            /// <summary>是否标记含有该物品的容器（箱子图标）；默认关闭，避免一次扫描过多容器。</summary>
+            public bool ContainerVisible { get; set; } = false;
         }
 
         public List<CustomItem> Items { get; set; } = new List<CustomItem>();

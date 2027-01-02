@@ -34,6 +34,12 @@ namespace CAS.VisionHelper.Client
         private static List<string> _queryTipLines;
         private static string _queryTipForId;
 
+        // 每行「生成」数量（默认 1，仅正整数）；键为物品模板 ID
+        private static readonly Dictionary<string, string> _queryAmounts =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+        private static string _queryAmountFocusId;
+        private static System.Threading.Tasks.Task<ItemSpawner.Result> _queryMailTask;
+
         private static readonly Color QueryTipBg = new Color(0.125f, 0.153f, 0.176f, 1f);   // #20272D
         private static readonly Color QueryTipLine = new Color(0.227f, 0.271f, 0.310f, 1f); // #3A454F
 
@@ -54,6 +60,9 @@ namespace CAS.VisionHelper.Client
             _queryToast = null;
             _queryWasFocused = false;
             _queryFocusPending = true;
+            _queryAmounts.Clear();
+            _queryAmountFocusId = null;
+            _queryMailTask = null;
             ItemQueryCatalog.ResetQueryState();
             ItemQueryCatalog.ClearResults();
             ItemQueryCatalog.EnsureBaseLoaded();
@@ -68,6 +77,9 @@ namespace CAS.VisionHelper.Client
             _querySelectedRow = -1;
             _queryFocusPending = false;
             _queryWasFocused = false;
+            _queryAmounts.Clear();
+            _queryAmountFocusId = null;
+            _queryMailTask = null;
             ItemQueryCatalog.ResetQueryState();
             try
             {
@@ -119,6 +131,8 @@ namespace CAS.VisionHelper.Client
             _queryTooltipRow = -1;
             _queryScroll = 0f;
             _queryTipScroll = 0f;
+            _queryAmounts.Clear();
+            _queryAmountFocusId = null;
 
             QueryToolConfig config = QueryToolConfig.Current;
             bool multi = config.IsMultiLanguage;
@@ -128,7 +142,7 @@ namespace CAS.VisionHelper.Client
                 _queryLastSubmitted = trimmed;
                 _querySelectedRow = 0;
                 VisionHelperPlugin.Logger?.LogInfo(
-                    $"[物品查询] 提交查询：\"{trimmed}\" 范围={(multi ? "多语言" : "简体中文")}");
+                    $"[物品管理器] 提交查询：\"{trimmed}\" 范围={(multi ? "多语言" : "简体中文")}");
             }
             else if (!string.IsNullOrEmpty(ItemQueryCatalog.LastError))
             {
@@ -199,6 +213,178 @@ namespace CAS.VisionHelper.Client
             }
         }
 
+        // ------------------------------------------------------------------ 生成数量输入
+
+        private static string FilterPositiveDigits(string raw, int maxDigits)
+        {
+            if (string.IsNullOrEmpty(raw))
+            {
+                return string.Empty;
+            }
+
+            var sb = new System.Text.StringBuilder(maxDigits);
+            for (int i = 0; i < raw.Length && sb.Length < maxDigits; i++)
+            {
+                char ch = raw[i];
+                if (ch >= '0' && ch <= '9')
+                {
+                    sb.Append(ch);
+                }
+            }
+
+            // 去掉前导 0（"0" 本身视为尚未输入完成，留空，失焦时回退为 1）
+            int start = 0;
+            while (start < sb.Length - 1 && sb[start] == '0')
+            {
+                start++;
+            }
+
+            string result = start > 0 ? sb.ToString(start, sb.Length - start) : sb.ToString();
+            return result == "0" ? string.Empty : result;
+        }
+
+        private static string GetQueryAmount(string itemId)
+        {
+            if (string.IsNullOrEmpty(itemId))
+            {
+                return "1";
+            }
+
+            string value;
+            if (_queryAmounts.TryGetValue(itemId, out value) && !string.IsNullOrEmpty(value))
+            {
+                return value;
+            }
+
+            return "1";
+        }
+
+        private static int ParseQueryAmount(string itemId)
+        {
+            string text = GetQueryAmount(itemId);
+            int value;
+            if (!int.TryParse(text, out value) || value < 1)
+            {
+                value = 1;
+            }
+
+            if (value > ItemSpawner.MaxAmount)
+            {
+                value = ItemSpawner.MaxAmount;
+            }
+
+            return value;
+        }
+
+        private static void NormalizeQueryAmount(string itemId)
+        {
+            if (string.IsNullOrEmpty(itemId) || !_queryAmounts.ContainsKey(itemId))
+            {
+                return;
+            }
+
+            string value = _queryAmounts[itemId];
+            int parsed;
+            if (string.IsNullOrEmpty(value) || !int.TryParse(value, out parsed) || parsed < 1)
+            {
+                _queryAmounts[itemId] = "1";
+            }
+            else if (parsed > ItemSpawner.MaxAmount)
+            {
+                _queryAmounts[itemId] = ItemSpawner.MaxAmount.ToString();
+            }
+        }
+
+        private static void HandleQueryGenerate(ItemQueryCatalog.QueryResult item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.Id))
+            {
+                return;
+            }
+
+            int count = ParseQueryAmount(item.Id);
+            if (ItemSpawner.IsInRaid())
+            {
+                // 战局内：必须在主线程创建 / 生成掉落物（模型 bundle 未加载时挂起，由 PollRaidSpawnNotice 完成）
+                ItemSpawner.Result result = ItemSpawner.GenerateInRaid(item.Id, item.Name, count);
+                _queryToast = result.Message;
+                _queryToastUntil = Time.unscaledTime + (result.Success ? 2.6f : 3.6f);
+                if (!result.Success)
+                {
+                    VisionHelperPlugin.Logger?.LogWarning(
+                        $"[物品管理器] 生成失败：{item.Name}（{item.Id}）×{count}：{result.Message}");
+                }
+
+                return;
+            }
+
+            // 非战局：后台独立线程发送 spt give（避免阻塞主线程 / 死锁），窗口每帧轮询结果
+            if (_queryMailTask != null && !_queryMailTask.IsCompleted)
+            {
+                _queryToast = "上一条发放请求仍在发送，请稍候…";
+                _queryToastUntil = Time.unscaledTime + 1.8f;
+                return;
+            }
+
+            ItemSpawner.MailContext context;
+            string error;
+            if (!ItemSpawner.TryPrepareMail(out context, out error))
+            {
+                _queryToast = error;
+                _queryToastUntil = Time.unscaledTime + 3.2f;
+                VisionHelperPlugin.Logger?.LogWarning("[物品管理器] 无法发送 spt give：" + error);
+                return;
+            }
+
+            _queryMailTask = ItemSpawner.StartMailGive(context, item.Id, item.Name, count);
+            _queryToast = "正在通过 spt give 发放到邮箱…";
+            _queryToastUntil = Time.unscaledTime + 15f;
+        }
+
+        private static void PollRaidSpawnNotice()
+        {
+            ItemSpawner.TickPendingRaidSpawn();
+            ItemSpawner.Result notice;
+            if (!ItemSpawner.TryTakePendingRaidNotice(out notice))
+            {
+                return;
+            }
+
+            _queryToast = notice.Message;
+            _queryToastUntil = Time.unscaledTime + (notice.Success ? 2.8f : 3.8f);
+            if (!notice.Success)
+            {
+                VisionHelperPlugin.Logger?.LogWarning("[物品管理器] 生成失败：" + notice.Message);
+            }
+        }
+
+        private static void PollQueryMailTask()
+        {
+            if (_queryMailTask == null || !_queryMailTask.IsCompleted)
+            {
+                return;
+            }
+
+            System.Threading.Tasks.Task<ItemSpawner.Result> task = _queryMailTask;
+            _queryMailTask = null;
+            ItemSpawner.Result result;
+            try
+            {
+                result = task.GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                result = new ItemSpawner.Result { Success = false, Message = "发送 spt give 失败：" + ex.Message };
+            }
+
+            _queryToast = result.Message;
+            _queryToastUntil = Time.unscaledTime + (result.Success ? 2.8f : 3.8f);
+            if (!result.Success)
+            {
+                VisionHelperPlugin.Logger?.LogWarning("[物品管理器] 生成失败：" + result.Message);
+            }
+        }
+
         // ------------------------------------------------------------------ 绘制入口
 
         private static void DrawQueryOverlay()
@@ -212,6 +398,9 @@ namespace CAS.VisionHelper.Client
             {
                 ItemQueryCatalog.AdvanceQuery();
             }
+
+            PollQueryMailTask();
+            PollRaidSpawnNotice();
 
             DrawQueryDim();
             DrawQueryWindow();
@@ -242,23 +431,35 @@ namespace CAS.VisionHelper.Client
             // 键盘（Esc 已由 Draw 顶层先处理）
             if (!QuerySettingsOpen && e != null && e.type == EventType.KeyDown)
             {
-                bool inputFocused = GUI.GetNameOfFocusedControl() == "cas_query_input";
+                string focusedControl = GUI.GetNameOfFocusedControl();
+                bool inputFocused = focusedControl == "cas_query_input";
+                bool amountFocused = focusedControl != null
+                                     && focusedControl.StartsWith("cas_query_num_", StringComparison.Ordinal);
                 if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
                 {
-                    SubmitQuery();
+                    if (amountFocused)
+                    {
+                        NormalizeQueryAmount(focusedControl.Substring("cas_query_num_".Length));
+                        GUI.FocusControl(string.Empty);
+                    }
+                    else
+                    {
+                        SubmitQuery();
+                    }
+
                     e.Use();
                 }
-                else if (!inputFocused && e.keyCode == KeyCode.UpArrow)
+                else if (!inputFocused && !amountFocused && e.keyCode == KeyCode.UpArrow)
                 {
                     MoveQuerySelection(-1);
                     e.Use();
                 }
-                else if (!inputFocused && e.keyCode == KeyCode.DownArrow)
+                else if (!inputFocused && !amountFocused && e.keyCode == KeyCode.DownArrow)
                 {
                     MoveQuerySelection(1);
                     e.Use();
                 }
-                else if (!inputFocused && e.keyCode == KeyCode.Space && _querySelectedRow >= 0)
+                else if (!inputFocused && !amountFocused && e.keyCode == KeyCode.Space && _querySelectedRow >= 0)
                 {
                     ToggleQueryTooltip(_querySelectedRow);
                     e.Use();
@@ -384,21 +585,21 @@ namespace CAS.VisionHelper.Client
             var logo = new Rect(x, cy - U(18f), U(36f), U(36f));
             DsIconBadge(logo, "search.png", AccentSoft, Accent, 11f, NControl, 0.52f, true,
                 new Color(Accent.r, Accent.g, Accent.b, 0.28f));
-            DsLabel(x + U(48f), cy - U(15f), U(420f), U(22f), "物品ID查询工具", 17f, TextPrimary, true);
-            DsLabel(x + U(48f), cy + U(2f), U(460f), U(16f), "按物品名称或 ID 查询 SPT 物品数据库", 10f,
+            DsLabel(x + U(48f), cy - U(15f), U(420f), U(22f), "物品管理器", 17f, TextPrimary, true);
+            DsLabel(x + U(48f), cy + U(2f), U(520f), U(16f), "查询 SPT 物品、复制 ID，并生成到邮箱或战局", 10f,
                 TextSecondary);
 
             // 右上：从右到左 关闭 X、设置齿轮
             float btn = U(30f);
             var closeRect = new Rect(win.xMax - U(20f) - btn, cy - btn * 0.5f, btn, btn);
             var gearRect = new Rect(closeRect.x - U(8f) - btn, cy - btn * 0.5f, btn, btn);
-            if (DsIconButton(closeRect, "close.png", 9f, QuerySettingsOpen, false, 0.52f, "关闭查询窗口"))
+            if (DsIconButton(closeRect, "close.png", 9f, QuerySettingsOpen, false, 0.52f, "关闭物品管理器"))
             {
                 CloseQueryWindow();
                 return;
             }
 
-            if (DsIconButton(gearRect, "gear.png", 9f, QuerySettingsOpen, QuerySettingsOpen, 0.52f, "查询设置"))
+            if (DsIconButton(gearRect, "gear.png", 9f, QuerySettingsOpen, QuerySettingsOpen, 0.52f, "物品管理器设置"))
             {
                 QuerySettingsOpen = !QuerySettingsOpen;
                 _queryScopeMenuOpen = false;
@@ -415,14 +616,24 @@ namespace CAS.VisionHelper.Client
             float headerH = U(34f);
             float pad = U(14f);
             float gap = U(12f);
-            float descW = U(54f);
-            float innerW = tableRect.width - pad * 2f;
-            float available = innerW - descW - gap * 2f;
-            float nameW = available * 0.42f;
-            float idW = available * 0.58f;
+
+            // 行内列布局（行分组内使用同一组设计单位；表头按 tableRect.x 偏移对齐）：
+            // [物品名称] [物品 ID] ... [数量输入] [生成 +] [复制 ID（文件）] [描述 ⓘ]
+            float rowW = tableRect.width - U(2f);
+            float infoArea = U(34f);
+            float actionW = U(28f);
+            float actionGap = U(4f);
+            float amountW = U(48f);
+            float rightEdge = rowW - pad;
+            float infoCxLocal = rightEdge - infoArea * 0.5f;
+            float copyX = rightEdge - infoArea - U(10f) - actionW;
+            float genX = copyX - actionGap - actionW;
+            float amountX = genX - U(6f) - amountW;
+            float leftW = amountX - U(10f) - pad;
+            float nameW = (leftW - gap) * 0.42f;
+            float idW = leftW - gap - nameW;
             float nameX = tableRect.x + pad;
-            float idX = nameX + nameW + gap;
-            float descCx = tableRect.xMax - pad - descW * 0.5f;
+            float idX = tableRect.x + pad + nameW + gap;
 
             // 表头：上两角连续曲率、下边平直
             float hx = tableRect.x + U(1f);
@@ -432,8 +643,10 @@ namespace CAS.VisionHelper.Client
             float hcy = hy + (headerH - U(1f)) * 0.5f;
             DsLabel(nameX, hcy - U(8f), nameW, U(16f), "物品名称", 9.5f, TextSecondary, true);
             DsLabel(idX, hcy - U(8f), idW, U(16f), "物品 ID", 9.5f, TextSecondary, true);
-            DsLabel(descCx - U(28f), hcy - U(8f), U(56f), U(16f), "描述", 9.5f, TextSecondary, true,
+            DsLabel(tableRect.x + infoCxLocal - U(22f), hcy - U(8f), U(44f), U(16f), "描述", 9.5f, TextSecondary, true,
                 TextAnchor.MiddleCenter);
+            DsLabel(tableRect.x + amountX - U(4f), hcy - U(8f), amountW + U(8f), U(16f), "数量", 9.5f, TextSecondary,
+                true, TextAnchor.MiddleCenter);
             DsLine(tableRect.x, tableRect.xMax, tableRect.y + headerH, Divider);
 
             float rowsTop = tableRect.y + headerH + U(1f);
@@ -488,6 +701,25 @@ namespace CAS.VisionHelper.Client
             Vector2 mouseGroup = e != null
                 ? e.mousePosition - new Vector2(rowsRect.x, rowsRect.y)
                 : new Vector2(-1f, -1f);
+            Vector2 windowOrigin = new Vector2(rowsRect.x, rowsRect.y);
+
+            // 焦点离开某行数量框时，把空值 / 0 归一回 1
+            string focusedControl = GUI.GetNameOfFocusedControl();
+            string focusedAmountId = focusedControl != null
+                                     && focusedControl.StartsWith("cas_query_num_", StringComparison.Ordinal)
+                ? focusedControl.Substring("cas_query_num_".Length)
+                : null;
+            if (_queryAmountFocusId != null
+                && !string.Equals(_queryAmountFocusId, focusedAmountId, StringComparison.Ordinal))
+            {
+                NormalizeQueryAmount(_queryAmountFocusId);
+            }
+
+            _queryAmountFocusId = focusedAmountId;
+            bool inRaid = ItemSpawner.IsInRaid();
+            string generateTip = inRaid
+                ? "生成：在玩家位置生成掉落物（数量见左侧输入框）"
+                : "生成：通过 spt give 发放到邮箱（数量见左侧输入框）";
 
             GUI.BeginGroup(rowsRect);
             try
@@ -513,12 +745,12 @@ namespace CAS.VisionHelper.Client
 
                     float cy = rowY + _queryRowHeight * 0.5f;
                     DsLabel(pad, cy - U(10f), nameW, U(20f), item.Name ?? string.Empty, 11f,
-                        tooltipActive ? TextPrimary : TextPrimary, false, TextAnchor.MiddleLeft, false, true);
+                        TextPrimary, false, TextAnchor.MiddleLeft, false, true);
                     DsLabel(pad + nameW + gap, cy - U(10f), idW, U(20f), item.Id ?? string.Empty, 10f,
                         TextSecondary, false, TextAnchor.MiddleLeft, true, true);
 
                     // 描述列：统一圆圈 i 图标
-                    float iconCenterX = rowsRect.width - pad - descW * 0.5f;
+                    float iconCenterX = infoCxLocal;
                     var infoRect = new Rect(iconCenterX - U(13f), cy - U(13f), U(26f), U(26f));
                     if (tooltipActive)
                     {
@@ -537,9 +769,9 @@ namespace CAS.VisionHelper.Client
                         ToggleQueryTooltip(i);
                     }
 
-                    // 行点击：复制物品 ID（点击图标由上面的按钮先消费）
-                    var copyRect = new Rect(0f, rowY, rowsRect.width - descW - pad, _queryRowHeight);
-                    if (GUI.Button(copyRect, GUIContent.none, GUIStyle.none))
+                    // 复制 ID：文件图标按钮
+                    var copyBtnRect = new Rect(copyX, cy - U(14f), actionW, U(28f));
+                    if (DsRowIconButton(copyBtnRect, "file.png", false, false, "复制物品 ID", windowOrigin))
                     {
                         _querySelectedRow = i;
                         if (_queryTooltipRow >= 0 && _queryTooltipRow != i)
@@ -548,6 +780,48 @@ namespace CAS.VisionHelper.Client
                         }
 
                         CopyToClipboard(item.Id, "已复制物品 ID");
+                    }
+
+                    // 生成：+ 号按钮（数量取左侧输入框）
+                    var genBtnRect = new Rect(genX, cy - U(14f), actionW, U(28f));
+                    if (DsRowIconButton(genBtnRect, "plus.png", false, false, generateTip, windowOrigin))
+                    {
+                        _querySelectedRow = i;
+                        HandleQueryGenerate(item);
+                    }
+
+                    // 数量输入框：只能填正整数，默认 1
+                    var amountRect = new Rect(amountX, cy - U(13f), amountW, U(26f));
+                    string amountControl = "cas_query_num_" + item.Id;
+                    bool amountFocused = focusedControl == amountControl;
+                    GUI.SetNextControlName(amountControl);
+                    DsFieldBackground(amountRect, amountFocused, 8f);
+                    string amountText = GetQueryAmount(item.Id);
+                    if (!amountFocused && (string.IsNullOrEmpty(amountText) || amountText == "0"))
+                    {
+                        amountText = "1";
+                        _queryAmounts[item.Id] = amountText;
+                    }
+
+                    GUIStyle amountStyle = DsStyle(10f, TextPrimary, false, TextAnchor.MiddleCenter);
+                    string typedAmount = GUI.TextField(
+                        new Rect(amountRect.x + U(2f), amountRect.y + U(2f), amountRect.width - U(4f),
+                            amountRect.height - U(4f)),
+                        amountText, amountStyle);
+                    if (!string.Equals(typedAmount, amountText, StringComparison.Ordinal))
+                    {
+                        _queryAmounts[item.Id] = FilterPositiveDigits(typedAmount, 4);
+                    }
+
+                    // 行点击：仅选中 / 关闭其它行 tooltip（不再复制 ID）
+                    var selectRect = new Rect(0f, rowY, amountX - U(10f), _queryRowHeight);
+                    if (GUI.Button(selectRect, GUIContent.none, GUIStyle.none))
+                    {
+                        _querySelectedRow = i;
+                        if (_queryTooltipRow >= 0 && _queryTooltipRow != i)
+                        {
+                            _queryTooltipRow = -1;
+                        }
                     }
 
                     DsLine(0f, rowsRect.width, rowY + _queryRowHeight - U(1f), Divider);
@@ -562,7 +836,7 @@ namespace CAS.VisionHelper.Client
             if (_queryTooltipRow >= 0 && _queryTooltipRow < results.Count)
             {
                 float rowY = _queryTooltipRow * _queryRowHeight - _queryScroll;
-                float circleX = rowsRect.x + rowsRect.width - pad - descW * 0.5f;
+                float circleX = rowsRect.x + infoCxLocal;
                 float circleY = rowsRect.y + rowY + _queryRowHeight * 0.5f;
                 _queryActiveInfoRect = new Rect(circleX - U(13f), circleY - U(13f), U(26f), U(26f));
             }
@@ -895,7 +1169,7 @@ namespace CAS.VisionHelper.Client
             {
                 config.InstantSearch = !config.InstantSearch;
                 config.Save();
-                VisionHelperPlugin.Logger?.LogInfo("[物品查询] 即时搜索=" + config.InstantSearch);
+                VisionHelperPlugin.Logger?.LogInfo("[物品管理器] 即时搜索=" + config.InstantSearch);
             }
 
             DsLine(bodyX, bodyX + bodyW, y2 + item2H, Divider);
@@ -937,7 +1211,7 @@ namespace CAS.VisionHelper.Client
                         config.NameScope = scope;
                         config.Save();
                         _queryScopeMenuOpen = false;
-                        VisionHelperPlugin.Logger?.LogInfo("[物品查询] 名称查询范围=" + scope);
+                        VisionHelperPlugin.Logger?.LogInfo("[物品管理器] 名称查询范围=" + scope);
                     }
                 }
 

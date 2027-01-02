@@ -68,6 +68,23 @@ namespace CAS.VisionHelper.Client
         internal static bool LastMulti => _lastMulti;
         internal static string LastError => _lastError;
 
+        /// <summary>按物品模板 ID 取简体中文显示名（找不到时返回 null）。</summary>
+        internal static string GetDisplayName(string id)
+        {
+            if (string.IsNullOrEmpty(id) || !EnsureBaseLoaded())
+            {
+                return null;
+            }
+
+            BaseItem item;
+            if (!ById.TryGetValue(id, out item) || item == null)
+            {
+                return null;
+            }
+
+            return !string.IsNullOrEmpty(item.NameZh) ? item.NameZh : id;
+        }
+
         private const int MaxResults = 200;
 
         private static string DataRoot =>
@@ -96,7 +113,7 @@ namespace CAS.VisionHelper.Client
                 if (!File.Exists(itemsPath))
                 {
                     _baseError = "找不到 SPT 物品数据库（items.json）";
-                    VisionHelperPlugin.Logger?.LogWarning("[物品查询] " + _baseError + "：" + itemsPath);
+                    VisionHelperPlugin.Logger?.LogWarning("[物品管理器] " + _baseError + "：" + itemsPath);
                     return false;
                 }
 
@@ -104,13 +121,13 @@ namespace CAS.VisionHelper.Client
                 LoadChineseNamesAndDescriptions();
 
                 _baseLoaded = true;
-                VisionHelperPlugin.Logger?.LogInfo("[物品查询] 已加载物品索引 " + Items.Count + " 条");
+                VisionHelperPlugin.Logger?.LogInfo("[物品管理器] 已加载物品索引 " + Items.Count + " 条");
                 return true;
             }
             catch (Exception ex)
             {
                 _baseError = "读取物品数据库失败：" + ex.Message;
-                VisionHelperPlugin.Logger?.LogWarning("[物品查询] " + _baseError);
+                VisionHelperPlugin.Logger?.LogWarning("[物品管理器] " + _baseError);
                 return false;
             }
             finally
@@ -278,7 +295,7 @@ namespace CAS.VisionHelper.Client
             }
             catch (Exception ex)
             {
-                VisionHelperPlugin.Logger?.LogWarning("[物品查询] 枚举语言文件失败：" + ex.Message);
+                VisionHelperPlugin.Logger?.LogWarning("[物品管理器] 枚举语言文件失败：" + ex.Message);
             }
         }
 
@@ -353,7 +370,7 @@ namespace CAS.VisionHelper.Client
             {
                 _jobActive = false;
                 _lastError = "查询失败：" + ex.Message;
-                VisionHelperPlugin.Logger?.LogWarning("[物品查询] " + _lastError);
+                VisionHelperPlugin.Logger?.LogWarning("[物品管理器] " + _lastError);
                 return false;
             }
         }
@@ -436,7 +453,7 @@ namespace CAS.VisionHelper.Client
                     }
                     catch (Exception ex)
                     {
-                        VisionHelperPlugin.Logger?.LogWarning("[物品查询] 读取语言文件失败 " + Path.GetFileName(path) + "：" + ex.Message);
+                        VisionHelperPlugin.Logger?.LogWarning("[物品管理器] 读取语言文件失败 " + Path.GetFileName(path) + "：" + ex.Message);
                     }
                 }
 
@@ -451,7 +468,7 @@ namespace CAS.VisionHelper.Client
             {
                 _jobActive = false;
                 _lastError = "查询失败：" + ex.Message;
-                VisionHelperPlugin.Logger?.LogWarning("[物品查询] " + _lastError);
+                VisionHelperPlugin.Logger?.LogWarning("[物品管理器] " + _lastError);
             }
         }
 

@@ -240,7 +240,8 @@ namespace CAS.VisionHelper.Client
             }
             else
             {
-                DsLabel(cx, footY, cw - U(190f), U(24f), "列表随任务开始 / 完成自动刷新；开关立即生效并保存。",
+                DsLabel(cx, footY, cw - U(190f), U(24f),
+                    "开关立即生效并保存；箱子图标 = 标记含目标物品的容器（默认关闭，开启越多扫描越重）。",
                     9.5f, TextSecondary, false, TextAnchor.MiddleLeft, false, true);
             }
 
@@ -334,17 +335,35 @@ namespace CAS.VisionHelper.Client
                     }
 
                     bool enabled = RequiredQuestConfig.IsEnabled(entry.QuestId);
+                    bool containerOn = RequiredQuestConfig.IsContainerEnabled(entry.QuestId);
                     var swRect = new Rect(rowsRect.width - pad - U(40f), rowY + (rowH - U(22f)) * 0.5f, U(40f),
                         U(22f));
+                    var boxRect = new Rect(swRect.x - U(8f) - U(26f), rowY + (rowH - U(26f)) * 0.5f, U(26f),
+                        U(26f));
 
                     float countW = U(70f);
-                    float countX = swRect.x - U(10f) - countW;
+                    float countX = boxRect.x - U(10f) - countW;
                     DsLabel(countX, rowY, countW, rowH, entry.ItemCount + " 种物品", 9f,
                         enabled ? TextSecondary : TextFaint, false, TextAnchor.MiddleRight);
 
                     float nameW = Mathf.Max(U(40f), countX - U(8f) - pad);
                     DsLabel(pad, rowY, nameW, rowH, entry.Name ?? string.Empty, 11f,
                         enabled ? TextPrimary : TextFaint, false, TextAnchor.MiddleLeft, false, true);
+
+                    // 箱子图标开关：标记含该任务所需物品的容器（默认关闭，主标记关闭时不可用）
+                    if (DsRowIconButton(boxRect, "box.png", containerOn, !enabled,
+                        enabled ? "标记含目标物品的容器（箱子）" : "请先启用该任务的标记",
+                        new Vector2(rowsRect.x, rowsRect.y)))
+                    {
+                        bool newContainer = !containerOn;
+                        if (RequiredQuestConfig.SetContainerEnabled(entry.QuestId, newContainer))
+                        {
+                            _rqToast = (newContainer ? "已开启容器标记：" : "已关闭容器标记：") + (entry.Name ?? entry.QuestId);
+                            _rqToastUntil = Time.unscaledTime + 1.8f;
+                            VisionHelperPlugin.Logger?.LogInfo(
+                                $"[任务管理] {(newContainer ? "开启" : "关闭")}容器标记：{entry.Name}（{entry.QuestId}）");
+                        }
+                    }
 
                     if (DsSwitch("rq_" + entry.QuestId, swRect, enabled, _closing))
                     {

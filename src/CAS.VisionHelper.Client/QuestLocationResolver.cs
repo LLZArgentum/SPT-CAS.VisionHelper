@@ -89,6 +89,9 @@ namespace CAS.VisionHelper.Client
         private static float _nextRefreshAt;
         private static string _lastDiagSignature;
 
+        /// <summary>已记录过"剔除失败区域"日志的任务+区域（避免每次重建都刷日志）。</summary>
+        private static HashSet<string> _failZoneLogged;
+
         internal static void ResetForWorld(int worldId)
         {
             if (_hasWorld && worldId == _worldId)
@@ -112,6 +115,7 @@ namespace CAS.VisionHelper.Client
             _requiredItemMap = null;
             _nextRefreshAt = 0f;
             _lastDiagSignature = null;
+            _failZoneLogged = null;
         }
 
         internal static List<QuestLocationPlacement> GetPlacements(EFT.Player me, float now)
@@ -361,6 +365,107 @@ namespace CAS.VisionHelper.Client
             }
         }
 
+        /// <summary>
+        /// 读取任务模板 Fail 段里所有"埋放物品"条件涉及的 zoneId：
+        /// 这些区域是放错即失败的位置（如「风火轮」的 Wrong_wheels），不应当作任务目标地点标记。
+        /// </summary>
+        private static HashSet<string> CollectFailLeaveZones(EFT.Quests.QuestTemplate template)
+        {
+            var zones = new HashSet<string>(StringComparer.Ordinal);
+            if (template == null)
+            {
+                return zones;
+            }
+
+            try
+            {
+                EFT.Quests.ConditionsDict dict = template.Conditions;
+                if (dict == null)
+                {
+                    return zones;
+                }
+
+                EFT.Quests.ConditionCollection fail = null;
+                if (!dict.TryGetValue(EFT.Quests.EQuestStatus.Fail, out fail) || fail == null)
+                {
+                    return zones;
+                }
+
+                int count = SafeCount(fail);
+                for (int i = 0; i < count; i++)
+                {
+                    EFT.Quests.Condition condition = null;
+                    try
+                    {
+                        condition = fail[i];
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (condition == null)
+                    {
+                        continue;
+                    }
+
+                    EFT.Quests.ConditionLeaveItemAtLocation leave =
+                        condition.TryCast<EFT.Quests.ConditionLeaveItemAtLocation>();
+                    if (leave != null)
+                    {
+                        AddZoneIdsToSet(zones, leave.zoneIds);
+                    }
+
+                    EFT.Quests.ConditionPlaceBeacon beacon = condition.TryCast<EFT.Quests.ConditionPlaceBeacon>();
+                    if (beacon != null)
+                    {
+                        AddZoneIdsToSet(zones, beacon.zoneIds);
+                    }
+                }
+            }
+            catch
+            {
+                // 模板读取失败按无失败区域处理
+            }
+
+            return zones;
+        }
+
+        private static void AddZoneIdsToSet(HashSet<string> set,
+            Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStringArray zoneIds)
+        {
+            if (set == null || zoneIds == null)
+            {
+                return;
+            }
+
+            int length;
+            try
+            {
+                length = zoneIds.Length;
+            }
+            catch
+            {
+                return;
+            }
+
+            for (int i = 0; i < length; i++)
+            {
+                try
+                {
+                    string zoneId = zoneIds[i];
+                    if (!string.IsNullOrEmpty(zoneId))
+                    {
+                        set.Add(zoneId);
+                    }
+                }
+                catch
+                {
+                    // 忽略单个元素读取失败
+                }
+            }
+        }
+
         private static void CollectQuestTasks(EFT.Quests.QuestController controller, List<RawTask> raw,
             Dictionary<string, QuestItemOwnerInfo> itemMap, Dictionary<string, QuestItemOwnerInfo> requiredMap,
             ref int activeQuests, ref int zoneConditionCount,
@@ -519,6 +624,10 @@ namespace CAS.VisionHelper.Client
                 var seenConditions = new HashSet<string>(StringComparer.Ordinal);
                 var sections = new List<EFT.Quests.ConditionCollection>(2);
 
+                // 会导致任务失败的区域（例如「风火轮」的 Wrong_wheels 在 Fail 段里）：
+                // 同一任务如果在进行中条件里也列出了这些区域，标记时只保留有效地点。
+                HashSet<string> failZones = CollectFailLeaveZones(template);
+
                 // 1) 首选：任务模板的条件表（按状态段存放：AvailableForStart / AvailableForFinish ...）
                 string templateKeys = null;
                 try
@@ -560,6 +669,7 @@ namespace CAS.VisionHelper.Client
                     }
                 }
 
+                int rawStart = raw.Count;
                 for (int s = 0; s < sections.Count; s++)
                 {
                     EFT.Quests.ConditionCollection collection = sections[s];
@@ -584,6 +694,32 @@ namespace CAS.VisionHelper.Client
                         conditionTotal++;
                         CollectCondition(quest, questId, displayName, isStory, condition, null, 0, false,
                             raw, itemMap, ref zoneConditionCount, seenConditions);
+                    }
+                }
+
+                // 剔除与 Fail 段重复的地点（Wrong_wheels 之类会直接导致任务失败的区域）
+                if (failZones.Count > 0 && raw.Count > rawStart)
+                {
+                    for (int r = raw.Count - 1; r >= rawStart; r--)
+                    {
+                        string zone = raw[r].ZoneId;
+                        if (string.IsNullOrEmpty(zone) || !failZones.Contains(zone))
+                        {
+                            continue;
+                        }
+
+                        raw.RemoveAt(r);
+                        zoneConditionCount = Mathf.Max(0, zoneConditionCount - 1);
+                        if (_failZoneLogged == null)
+                        {
+                            _failZoneLogged = new HashSet<string>(StringComparer.Ordinal);
+                        }
+
+                        if (_failZoneLogged.Add(questId + "|" + zone))
+                        {
+                            VisionHelperPlugin.Logger?.LogInfo(
+                                $"[任务地点] 已剔除会导致任务失败的无效区域：{displayName}（{questId}） zone={zone}");
+                        }
                     }
                 }
 

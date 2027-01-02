@@ -135,17 +135,17 @@ namespace CAS.VisionHelper.Client
             bool visible = false;
             Vector3 pos;
 
-            if (TryBonePos(bones.Head, out pos) && IsClear(camPos, pos))
+            if (TryBonePos(bones.Head, out pos) && IsClear(camPos, pos, null))
             {
                 visible = true;
             }
 
-            if (TryBonePos(bones.Spine3, out pos) && IsClear(camPos, pos))
+            if (TryBonePos(bones.Spine3, out pos) && IsClear(camPos, pos, null))
             {
                 visible = true;
             }
 
-            if (TryBonePos(bones.Pelvis, out pos) && IsClear(camPos, pos))
+            if (TryBonePos(bones.Pelvis, out pos) && IsClear(camPos, pos, null))
             {
                 visible = true;
             }
@@ -183,11 +183,20 @@ namespace CAS.VisionHelper.Client
         /// <summary>单个世界坐标点的视线判定（任务物品用）。</summary>
         internal static bool HasLineOfSight(Vector3 camPos, Vector3 point)
         {
-            return IsClear(camPos, point);
+            return IsClear(camPos, point, null);
+        }
+
+        /// <summary>
+        /// 单个世界坐标点的视线判定；<paramref name="ignoreRoot"/> 及其子物体上的碰撞体会被忽略
+        /// （容器标记指向容器自身，射线不能停在容器自己的碰撞体上）。
+        /// </summary>
+        internal static bool HasLineOfSight(Vector3 camPos, Vector3 point, Transform ignoreRoot)
+        {
+            return IsClear(camPos, point, ignoreRoot);
         }
 
         /// <summary>两点之间是否畅通（可透视命中会被跳过）。</summary>
-        private static bool IsClear(Vector3 from, Vector3 to)
+        private static bool IsClear(Vector3 from, Vector3 to, Transform ignoreRoot)
         {
             Vector3 delta = to - from;
             float distance = delta.magnitude;
@@ -219,6 +228,13 @@ namespace CAS.VisionHelper.Client
                 }
 
                 Collider collider = hit.collider;
+                if (collider != null && ignoreRoot != null && IsUnderRoot(collider.transform, ignoreRoot))
+                {
+                    // 目标自身的碰撞体（例如容器外壳）：直接穿过，不算遮挡
+                    traveled += hit.distance + Epsilon;
+                    continue;
+                }
+
                 bool transparent = collider != null && IsSeeThrough(collider, origin, dir);
                 if (!transparent)
                 {
@@ -259,6 +275,33 @@ namespace CAS.VisionHelper.Client
 
             SeeThroughCache[id] = result;
             return result;
+        }
+
+        private static bool IsUnderRoot(Transform node, Transform root)
+        {
+            if (node == null || root == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                for (int depth = 0; depth < 6 && node != null; depth++)
+                {
+                    if (node == root)
+                    {
+                        return true;
+                    }
+
+                    node = node.parent;
+                }
+            }
+            catch
+            {
+                // 忽略层级读取失败
+            }
+
+            return false;
         }
 
         private static bool ComputeSeeThrough(Collider collider, Vector3 rayOrigin, Vector3 rayDir)

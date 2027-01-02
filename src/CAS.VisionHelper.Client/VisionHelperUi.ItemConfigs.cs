@@ -265,16 +265,18 @@ namespace CAS.VisionHelper.Client
                     var iconRect = new Rect(U(12f), rowY + U(12f), U(32f), U(32f));
                     DsIconBadge(iconRect, "box.png", Surface3, TextSecondary, 8f, NControl, 0.50f);
 
-                    DsLabel(U(54f), rowY + U(9f), viewW - U(210f), U(20f),
+                    DsLabel(U(54f), rowY + U(9f), viewW - U(250f), U(20f),
                         string.IsNullOrEmpty(item.Name) ? item.Id : item.Name, 12f, TextPrimary, true, TextAnchor.MiddleLeft,
                         false, true);
-                    DsLabel(U(54f), rowY + U(30f), viewW - U(210f), U(16f), "ID: " + item.Id, 9f, TextSecondary,
+                    DsLabel(U(54f), rowY + U(30f), viewW - U(250f), U(16f), "ID: " + item.Id, 9f, TextSecondary,
                         false, TextAnchor.MiddleLeft, true, true);
 
-                    // 右侧：删除 × / 颜色格 / 显示开关
+                    // 右侧：删除 × / 颜色格 / 容器标记开关（箱子图标） / 显示开关
                     float toggleW = U(40f);
                     var track = new Rect(viewW - U(14f) - toggleW, rowY + (rowH - U(22f)) * 0.5f, toggleW, U(22f));
-                    var swatch = new Rect(track.x - U(10f) - U(24f), rowY + (rowH - U(24f)) * 0.5f, U(24f), U(24f));
+                    var containerRect = new Rect(track.x - U(8f) - U(26f), rowY + (rowH - U(26f)) * 0.5f, U(26f),
+                        U(26f));
+                    var swatch = new Rect(containerRect.x - U(8f) - U(24f), rowY + (rowH - U(24f)) * 0.5f, U(24f), U(24f));
                     var deleteRect = new Rect(swatch.x - U(8f) - U(22f), rowY + (rowH - U(22f)) * 0.5f, U(22f), U(22f));
 
                     bool confirm = string.Equals(_customDeleteId, item.Id, StringComparison.Ordinal)
@@ -344,6 +346,23 @@ namespace CAS.VisionHelper.Client
                         });
                         item.Visible = !oldVisible;
                         CustomItemStore.Current.Save();
+                    }
+
+                    // 箱子图标：标记含该自定义物品的容器（默认关闭，需先打开显示开关）
+                    if (DsRowIconButton(containerRect, "box.png", item.ContainerVisible, !item.Visible,
+                        item.Visible ? "标记含目标物品的容器（箱子）" : "请先打开该物品的显示开关",
+                        new Vector2(viewport.x, viewport.y)))
+                    {
+                        bool oldContainer = item.ContainerVisible;
+                        RecordUndo(() =>
+                        {
+                            item.ContainerVisible = oldContainer;
+                            CustomItemStore.Current.Save();
+                        });
+                        item.ContainerVisible = !oldContainer;
+                        CustomItemStore.Current.Save();
+                        VisionHelperPlugin.Logger?.LogInfo(
+                            $"[自定义物品] {(item.ContainerVisible ? "开启" : "关闭")}容器标记：{item.Name}（{item.Id}）");
                     }
 
                     DsLine(U(12f), viewW - U(12f), rowY + rowH - U(1f), Divider);

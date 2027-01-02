@@ -217,6 +217,12 @@ namespace CAS.VisionHelper.Client
                     return UiTextures.FromResource("skull.png");
                 }
 
+                // 容器标记：无论物品标记样式是简单还是标准，统一使用「容器（箱子）」图标
+                if (target.IsContainer)
+                {
+                    return UiTextures.FromResource("box.png");
+                }
+
                 bool item = target.IsQuestItem;
                 string style = item
                     ? EnemyPageConfig.NormalizeMarkerStyle(ItemPageConfig.Current.MarkerStyle)

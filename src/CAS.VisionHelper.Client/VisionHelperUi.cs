@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -973,12 +973,12 @@ namespace CAS.VisionHelper.Client
 
             float rowH = (gridH - headH) / 3f;
             string[] icons = { "io.png", "gear.png", "search.png" };
-            string[] titles = { "启用模组", "配置页启用热键", "物品ID查询工具" };
+            string[] titles = { "启用模组", "配置页启用热键", "物品管理器" };
             string[] descs =
             {
                 "开启全部视觉辅助功能",
                 "打开 / 关闭配置页",
-                "按名称或 ID 查询 SPT 物品数据库"
+                "查询物品、复制 ID，并生成到邮箱或战局"
             };
 
             for (int i = 0; i < 3; i++)
@@ -1087,7 +1087,7 @@ namespace CAS.VisionHelper.Client
                     DsSq(dbRow, 8f, HoverBg, NControl);
                 }
 
-                DsLabel(dbRow.x + U(10f), dbRow.y, dbRow.width - U(46f), dbRow.height, "物品数据库", 10f,
+                DsLabel(dbRow.x + U(10f), dbRow.y, dbRow.width - U(46f), dbRow.height, "物品管理器", 10f,
                     dbHover ? TextPrimary : TextSecondary);
                 DsIcon(dbRow.xMax - U(28f), dbRow.center.y - U(7f), U(14f), "search.png", Accent);
                 if (!_closing && !_inputBlocked && GUI.Button(dbRow, GUIContent.none, GUIStyle.none))

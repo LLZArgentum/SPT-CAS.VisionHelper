@@ -12,8 +12,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>CAS.VisionHelper.Client</AssemblyName>
     <RootNamespace>CAS.VisionHelper.Client</RootNamespace>
-    <Version>0.4.4.0</Version>
-    <InformationalVersion>0.4.4.0</InformationalVersion>
+    <Version>0.4.5.0</Version>
+    <InformationalVersion>0.4.5.0</InformationalVersion>
     <Authors>CansolAqr_</Authors>
     <Description>CAS.VisionHelper - 敌人 / 任务物品屏幕标记（SPT 客户端模组）</Description>
     <LangVersion>latest</LangVersion>
@@ -71,6 +71,11 @@
       <HintPath>$(GameDir)\BepInEx\interop\PlayerEnums.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- LootItem / SetupItem 返回值链上引用的语音组件接口 -->
+    <Reference Include="DissonanceVoip">
+      <HintPath>$(GameDir)\BepInEx\interop\DissonanceVoip.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- Comfort.Common.Singleton<T>：拿 GameWorld 实例 -->
     <Reference Include="Comfort">
       <HintPath>$(GameDir)\BepInEx\interop\Comfort.dll</HintPath>
@@ -84,6 +89,11 @@
     <!-- QuestBook 继承自 Diz.Binding.BindableList<Quest>，读取任务列表需要 -->
     <Reference Include="Diz.Binding">
       <HintPath>$(GameDir)\BepInEx\interop\Diz.Binding.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- 物品管理器：ObjectsFactory.LoadBundlesAndCreatePools 需要 JobYieldPriority -->
+    <Reference Include="Diz.Jobs">
+      <HintPath>$(GameDir)\BepInEx\interop\Diz.Jobs.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
@@ -113,6 +123,11 @@
     </Reference>
     <Reference Include="Il2Cppmscorlib">
       <HintPath>$(GameDir)\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- 物品管理器「生成」：复用的 SPT 客户端 HTTP 打包/压缩协议（运行期由 sptushonka 插件提供） -->
+    <Reference Include="SPTushonka.Common">
+      <HintPath>$(GameDir)\BepInEx\plugins\sptushonka\SPTushonka.Common.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

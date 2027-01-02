@@ -71,6 +71,21 @@ namespace CAS.VisionHelper.Client
         private int _requiredEffectiveRev = -1;
         private int _requiredEffectiveFlags = -1;
 
+        // 「标记含目标物品的容器」：场景容器索引/内容扫描 + 按开关过滤后的支线任务归属缓存
+        private static readonly Vector3 ContainerAnchorOffset = new Vector3(0f, 0.30f, 0f);
+        private const float ContainerTriangleOffset = 0.36f;
+        private ContainerLootScanner _containerScanner;
+        private Dictionary<string, ContainerQuestOwner> _containerQuestMap;
+        private Dictionary<string, QuestItemOwnerInfo> _containerQuestSource;
+        private int _containerQuestRev = -1;
+        private bool _loggedContainerScan;
+        private int _lastContainerMatched = -1;
+
+        private sealed class ContainerQuestOwner
+        {
+            internal string Name;
+        }
+
         private static float _lastErrorAt;
         private static GUIStyle _hudStyle;
 
@@ -186,6 +201,7 @@ namespace CAS.VisionHelper.Client
                 }
 
                 EnsureState();
+                ItemSpawner.TickPendingRaidSpawn();
 
                 if (Settings.ToggleKey != null && Input.GetKeyDown(Settings.ToggleKey.Value))
                 {
@@ -444,6 +460,21 @@ namespace CAS.VisionHelper.Client
                 _transitCache = null;
                 _nextTransitScanAt = 0f;
                 _transitScanAttempts = 0;
+                if (_containerScanner != null)
+                {
+                    _containerScanner.ResetForWorld(worldId);
+                }
+                else
+                {
+                    _containerScanner = new ContainerLootScanner();
+                    _containerScanner.ResetForWorld(worldId);
+                }
+
+                _containerQuestMap = null;
+                _containerQuestSource = null;
+                _containerQuestRev = -1;
+                _loggedContainerScan = false;
+                _lastContainerMatched = -1;
                 _perfWindowStart = -1f;
                 Occlusion.ResetForWorld(world);
                 Occlusion.ResetRaycastCount();
@@ -472,6 +503,7 @@ namespace CAS.VisionHelper.Client
             {
                 RefreshQuestItems(world, me, mePos);
                 RefreshCustomItems(world, mePos);
+                RefreshContainerItems(me, mePos);
             }
 
             if (Settings.LocationMarkersEnabled != null && Settings.LocationMarkersEnabled.Value)
@@ -1294,6 +1326,326 @@ namespace CAS.VisionHelper.Client
 
                 _targets.Add(entry);
             }
+        }
+
+        /// <summary>
+        /// 「标记含目标物品的容器」：
+        ///   · 支线任务：任务管理里同时启用"任务标记"与"容器标记（箱子图标）"的任务，
+        ///     容器内含有其未完成需求物品时，只标记这一个容器（箱子图标 + 支线任务配色）；
+        ///   · 自定义物品：显示开关与容器开关都打开时，容器内含有该物品则标记容器（自定义配色）；
+        ///   · 容器内容扫描由 <see cref="ContainerLootScanner"/> 分帧限量缓存，开关全关时完全不扫描。
+        /// </summary>
+        private void RefreshContainerItems(EFT.Player me, Vector3 mePos)
+        {
+            bool sideRequiredVisible = ItemPageConfig.CategoryVisible("SideRequiredItem");
+            Dictionary<string, ContainerQuestOwner> questMap = null;
+            if (sideRequiredVisible)
+            {
+                Dictionary<string, QuestItemOwnerInfo> requiredMap = null;
+                try
+                {
+                    requiredMap = QuestLocationResolver.GetRequiredItemMap(me, Time.unscaledTime);
+                }
+                catch
+                {
+                    requiredMap = null;
+                }
+
+                if (requiredMap != null && requiredMap.Count > 0)
+                {
+                    int rev = RequiredQuestConfig.Revision;
+                    if (!ReferenceEquals(_containerQuestSource, requiredMap) || _containerQuestRev != rev)
+                    {
+                        _containerQuestMap = BuildContainerQuestMap(requiredMap);
+                        _containerQuestSource = requiredMap;
+                        _containerQuestRev = rev;
+                    }
+
+                    questMap = _containerQuestMap;
+                }
+                else
+                {
+                    _containerQuestMap = null;
+                    _containerQuestSource = null;
+                    _containerQuestRev = -1;
+                }
+            }
+
+            Dictionary<string, CustomItemStore.CustomItem> customMap = BuildCustomContainerMap();
+            bool hasQuest = questMap != null && questMap.Count > 0;
+            bool hasCustom = customMap.Count > 0;
+            if (!hasQuest && !hasCustom)
+            {
+                return;
+            }
+
+            if (_containerScanner == null)
+            {
+                _containerScanner = new ContainerLootScanner();
+            }
+
+            float now = Time.unscaledTime;
+            float limit = Policy.MaxDistance;
+            _containerScanner.Tick(mePos, now, limit);
+
+            Color sideColor = ItemPageConfig.CategoryColor("SideRequiredItem",
+                ItemPageConfig.DefaultCategoryColorValue("SideRequiredItem"));
+            List<ContainerLootScanner.Entry> entries = _containerScanner.Entries;
+            int matched = 0;
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                ContainerLootScanner.Entry scan = entries[i];
+                if (scan == null || scan.Templates.Count == 0)
+                {
+                    continue;
+                }
+
+                Transform anchor = scan.Transform;
+                if (anchor == null)
+                {
+                    continue;
+                }
+
+                Vector3 pos;
+                try
+                {
+                    pos = anchor.position;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                float distance;
+                try
+                {
+                    distance = Vector3.Distance(mePos, pos);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (distance > limit)
+                {
+                    continue;
+                }
+
+                // 支线任务命中：合并所有"启用且开了容器标记"的任务名，并收集命中的物品名
+                string questNames = null;
+                List<string> itemNames = null;
+                if (hasQuest)
+                {
+                    foreach (string templateId in scan.Templates)
+                    {
+                        ContainerQuestOwner owner;
+                        if (string.IsNullOrEmpty(templateId) || !questMap.TryGetValue(templateId, out owner)
+                            || owner == null)
+                        {
+                            continue;
+                        }
+
+                        AppendRequiredOwnerName(ref questNames, owner.Name, false);
+                        string itemName = ItemQueryCatalog.GetDisplayName(templateId);
+                        if (string.IsNullOrEmpty(itemName))
+                        {
+                            itemName = templateId;
+                        }
+
+                        if (itemNames == null)
+                        {
+                            itemNames = new List<string>(4);
+                        }
+
+                        if (!itemNames.Contains(itemName))
+                        {
+                            itemNames.Add(itemName);
+                        }
+                    }
+                }
+
+                bool questMatched = !string.IsNullOrEmpty(questNames);
+
+                CustomItemStore.CustomItem custom = null;
+                if (!questMatched && hasCustom)
+                {
+                    foreach (string templateId in scan.Templates)
+                    {
+                        if (string.IsNullOrEmpty(templateId))
+                        {
+                            continue;
+                        }
+
+                        if (customMap.TryGetValue(templateId, out custom) && custom != null)
+                        {
+                            break;
+                        }
+
+                        custom = null;
+                    }
+                }
+
+                if (!questMatched && custom == null)
+                {
+                    continue;
+                }
+
+                string title;
+                string subtitle;
+                Color color;
+                if (questMatched)
+                {
+                    title = questNames;
+                    subtitle = itemNames != null ? string.Join(" / ", itemNames.ToArray()) : null;
+                    color = sideColor;
+                }
+                else
+                {
+                    title = string.IsNullOrEmpty(custom.Name) ? custom.Id : custom.Name;
+                    subtitle = null;
+                    Color parsed;
+                    color = EnemyPageConfig.TryParseHex(custom.Color, out parsed) ? parsed : Settings.QuestItemColor;
+                }
+
+                string id = "box:" + scan.Key;
+                TargetInfo entry;
+                if (!_cache.TryGetValue(id, out entry))
+                {
+                    entry = new TargetInfo { Id = id };
+                    _cache[id] = entry;
+                }
+
+                bool nameChanged = !string.Equals(entry.Name, title, StringComparison.Ordinal);
+                bool infoChanged = !string.Equals(entry.Info, subtitle, StringComparison.Ordinal);
+                entry.Player = null;
+                entry.Anchor = anchor;
+                entry.UseStaticPosition = false;
+                entry.AnchorOffset = ContainerAnchorOffset;
+                entry.TriangleOffset = ContainerTriangleOffset;
+                entry.IsQuestItem = true;
+                entry.IsContainer = true;
+                entry.IsCorpse = false;
+                entry.IsQuestLocation = false;
+                entry.Location = LocationKind.None;
+                entry.LocationAvailable = true;
+                entry.Kind = FactionKind.Other;
+                entry.Color = color;
+                entry.FactionLabel = string.Empty;
+                entry.Name = title;
+                entry.Info = subtitle;
+                entry.Teammate = false;
+
+                if (nameChanged || infoChanged || string.IsNullOrEmpty(entry.Rich))
+                {
+                    BuildItemLabels(entry);
+                }
+
+                _targets.Add(entry);
+                matched++;
+            }
+
+            if (_containerScanner.Indexed && (!_loggedContainerScan || matched != _lastContainerMatched))
+            {
+                _loggedContainerScan = true;
+                _lastContainerMatched = matched;
+                int scanned = 0;
+                int nonEmpty = 0;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    ContainerLootScanner.Entry e = entries[i];
+                    if (e == null)
+                    {
+                        continue;
+                    }
+
+                    if (e.Scanned)
+                    {
+                        scanned++;
+                    }
+
+                    if (e.Templates.Count > 0)
+                    {
+                        nonEmpty++;
+                    }
+                }
+
+                VisionHelperPlugin.Logger?.LogInfo(
+                    $"{Tag} [容器标记] 命中 {matched} 个容器（已扫描 {scanned}/{entries.Count}，有物品 {nonEmpty}，上限 {limit:0}m）；" +
+                    $"支线任务需求物品 {questMap?.Count ?? 0} 种 / 自定义物品 {customMap.Count} 种。");
+            }
+        }
+
+        private static Dictionary<string, ContainerQuestOwner> BuildContainerQuestMap(
+            Dictionary<string, QuestItemOwnerInfo> requiredMap)
+        {
+            var result = new Dictionary<string, ContainerQuestOwner>(StringComparer.OrdinalIgnoreCase);
+            if (requiredMap == null)
+            {
+                return result;
+            }
+
+            foreach (KeyValuePair<string, QuestItemOwnerInfo> kv in requiredMap)
+            {
+                QuestItemOwnerInfo owner = kv.Value;
+                if (owner == null || owner.Refs == null || owner.Refs.Count == 0)
+                {
+                    continue;
+                }
+
+                string combined = null;
+                for (int i = 0; i < owner.Refs.Count; i++)
+                {
+                    QuestItemOwnerRef r = owner.Refs[i];
+                    if (r == null || r.Story)
+                    {
+                        continue;
+                    }
+
+                    if (!RequiredQuestConfig.IsEnabled(r.QuestId) || !RequiredQuestConfig.IsContainerEnabled(r.QuestId))
+                    {
+                        continue;
+                    }
+
+                    AppendRequiredOwnerName(ref combined, r.Name, false);
+                }
+
+                if (string.IsNullOrEmpty(combined))
+                {
+                    continue;
+                }
+
+                result[kv.Key] = new ContainerQuestOwner { Name = combined };
+            }
+
+            return result;
+        }
+
+        private static Dictionary<string, CustomItemStore.CustomItem> BuildCustomContainerMap()
+        {
+            var result = new Dictionary<string, CustomItemStore.CustomItem>(StringComparer.OrdinalIgnoreCase);
+            CustomItemStore store = CustomItemStore.Current;
+            if (store == null || store.Items == null)
+            {
+                return result;
+            }
+
+            for (int i = 0; i < store.Items.Count; i++)
+            {
+                CustomItemStore.CustomItem custom = store.Items[i];
+                if (custom == null || !custom.Visible || !custom.ContainerVisible
+                    || string.IsNullOrEmpty(custom.Id))
+                {
+                    continue;
+                }
+
+                if (!result.ContainsKey(custom.Id))
+                {
+                    result[custom.Id] = custom;
+                }
+            }
+
+            return result;
         }
 
         /// <summary>
@@ -2622,6 +2974,11 @@ namespace CAS.VisionHelper.Client
                     {
                         Vector3 point = target.Anchor.position + target.AnchorOffset;
                         raw = Occlusion.HasLineOfSight(camPos, point);
+                    }
+                    else if (target.IsContainer && target.Anchor != null)
+                    {
+                        Vector3 point = target.Anchor.position + target.AnchorOffset;
+                        raw = Occlusion.HasLineOfSight(camPos, point, target.Anchor);
                     }
                     else if (target.IsQuestItem || target.IsQuestLocation)
                     {

@@ -43,6 +43,9 @@ namespace CAS.VisionHelper.Client
         /// <summary>是否为敌人尸体标记（骷髅图标 + 灰色，按阵营使用独立的遮挡开关）。</summary>
         internal bool IsCorpse;
 
+        /// <summary>是否为"含目标物品的容器"标记（强制使用箱子图标，遮挡判定忽略容器自身碰撞体）。</summary>
+        internal bool IsContainer;
+
         /// <summary>尸体标记是否忽略遮挡剔除（由所属阵营的尸体遮挡开关决定）。</summary>
         internal bool CorpseIgnoreOcclusion;
 

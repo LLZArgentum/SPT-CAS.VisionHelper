@@ -293,6 +293,55 @@ namespace CAS.VisionHelper.Client
             return !disabled && !_closing && GUI.Button(rect, GUIContent.none, GUIStyle.none);
         }
 
+        /// <summary>
+        /// 行内（GUI.BeginGroup 坐标系）图标按钮 / 开关：外观与 DsIconButton 相同，
+        /// tooltip 位置通过 <paramref name="windowOrigin"/> 从分组坐标换算回窗口坐标。
+        /// </summary>
+        private static bool DsRowIconButton(Rect rect, string iconFile, bool active, bool disabled, string tooltip,
+            Vector2 windowOrigin, float radius = 8f, float iconRatio = 0.55f)
+        {
+            if (_inputBlocked && !_drawingOverlay)
+            {
+                disabled = true;
+            }
+
+            bool hover = !disabled && !_closing && Event.current != null && rect.Contains(Event.current.mousePosition);
+            if (hover && !string.IsNullOrEmpty(tooltip))
+            {
+                _hoverAny = true;
+                int tipIndex = 2000 + (tooltip.GetHashCode() & 0x3FFFFFFF);
+                if (_hoverCandidate != tipIndex)
+                {
+                    _hoverCandidate = tipIndex;
+                    _hoverStart = Time.unscaledTime;
+                    _tooltip = tooltip;
+                    GUIStyle ts = Style(UInt(11f), TextPrimary);
+                    float tw = ts.CalcSize(new GUIContent(tooltip)).x + U(18f);
+                    _tooltipPos = new Vector2(windowOrigin.x + rect.center.x - tw * 0.5f,
+                        windowOrigin.y + rect.yMax + U(16f));
+                }
+            }
+
+            Color border = active ? Accent : (hover ? AppLine : Divider);
+            Color fill = active ? AccentSoft : (hover ? Surface3 : Surface2);
+            Color icon = active ? Accent : (hover ? TextPrimary : TextSecondary);
+            if (disabled)
+            {
+                border = Divider;
+                fill = Surface2;
+                icon = TextFaint;
+            }
+
+            float op = disabled ? 0.45f : 1f;
+            DsSq(rect, radius, border, NIconButton, 15, op);
+            float inset = U(1f);
+            DsSq(rect.x + inset, rect.y + inset, rect.width - inset * 2f, rect.height - inset * 2f,
+                Mathf.Max(0f, radius - 1f), fill, NIconButton, 15, op);
+            float size = Mathf.Min(rect.width, rect.height) * iconRatio;
+            DsIcon(rect.center.x - size * 0.5f, rect.center.y - size * 0.5f, size, iconFile, icon, op);
+            return !disabled && !_closing && GUI.Button(rect, GUIContent.none, GUIStyle.none);
+        }
+
         private static void DsKeycap(Rect rect, string text, bool disabled = false, float opacity = 1f)
         {
             float op = (disabled ? 0.45f : 1f) * opacity;
