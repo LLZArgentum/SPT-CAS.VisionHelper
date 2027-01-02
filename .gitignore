@@ -24,3 +24,6 @@ tools/7zr.exe
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 本机性能调查等与模组无关的资料（不提交）
+docs/perf-*
