@@ -837,26 +837,84 @@ namespace CAS.VisionHelper.Client
         }
 
         /// <summary>
+        /// 供只读用途（物品管理器结果行的物品图标）创建一个模板实例：
+        /// 不进入背包 / 世界，不修改玩家数据，用完即可丢弃。
+        /// </summary>
+        internal static Item CreateTemplateItem(string templateId, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(templateId))
+            {
+                error = "empty-template";
+                return null;
+            }
+
+            try
+            {
+                ItemFactory factory = ResolveItemFactory(out string source);
+                if (factory == null)
+                {
+                    factory = CreateFallbackFactory(GameState.World(), out string note);
+                    source = source + " -> " + note;
+                }
+
+                if (factory == null)
+                {
+                    error = "no-factory:" + source;
+                    return null;
+                }
+
+                Item item = factory.CreateItem(factory.NextId.ToString(), templateId, null);
+                if (item == null)
+                {
+                    error = "create-null:" + source;
+                }
+
+                return item;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+        }
+
+        /// <summary>
         /// 战局内 _profileUpdaters 为空时的兜底：用 ObjectsFactory.CurrentItemTemplates 直接构造一个 ItemFactory。
+        /// 主菜单没有 GameWorld 时同样可用（ObjectsFactory 为全局单例 / 静态模板）。
         /// </summary>
         private static ItemFactory CreateFallbackFactory(GameWorld world, out string note)
         {
             try
             {
-                if (world == null)
+                EFT.ObjectsFactory objectsFactory = null;
+                if (world != null)
                 {
-                    note = "fallback:world-null";
-                    return null;
+                    objectsFactory = world.ObjectsFactory;
                 }
 
-                EFT.ObjectsFactory objectsFactory = world.ObjectsFactory;
                 if (objectsFactory == null)
                 {
-                    note = "fallback:objectsFactory-null";
-                    return null;
+                    try
+                    {
+                        objectsFactory = Comfort.Common.Singleton<EFT.ObjectsFactory>.Instance;
+                    }
+                    catch
+                    {
+                        objectsFactory = null;
+                    }
                 }
 
-                JsonType.ItemTemplates templates = EFT.ObjectsFactory.CurrentItemTemplates;
+                JsonType.ItemTemplates templates = null;
+                try
+                {
+                    templates = EFT.ObjectsFactory.CurrentItemTemplates;
+                }
+                catch
+                {
+                    templates = null;
+                }
+
                 if (templates == null)
                 {
                     note = "fallback:templates-null";

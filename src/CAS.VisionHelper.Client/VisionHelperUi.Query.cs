@@ -43,6 +43,24 @@ namespace CAS.VisionHelper.Client
         private static readonly Color QueryTipBg = new Color(0.125f, 0.153f, 0.176f, 1f);   // #20272D
         private static readonly Color QueryTipLine = new Color(0.227f, 0.271f, 0.310f, 1f); // #3A454F
 
+        // 结果行物品名称配色：一般物品（白） / 剧情及任务物品（金） / 技术物品（蓝）
+        private static readonly Color QueryNameGeneral = new Color(0.949f, 0.961f, 0.969f); // #F2F5F7
+        private static readonly Color QueryNameStory = new Color(1f, 0.800f, 0.361f);        // #FFCC5C
+        private static readonly Color QueryNameTech = new Color(0.400f, 0.722f, 1f);         // #66B8FF
+
+        private static Color QueryNameColor(byte category)
+        {
+            switch (category)
+            {
+                case ItemQueryCatalog.CategoryStory:
+                    return QueryNameStory;
+                case ItemQueryCatalog.CategoryTech:
+                    return QueryNameTech;
+                default:
+                    return QueryNameGeneral;
+            }
+        }
+
         // ------------------------------------------------------------------ 开关 / 状态
 
         internal static void OpenQueryWindow()
@@ -63,6 +81,7 @@ namespace CAS.VisionHelper.Client
             _queryAmounts.Clear();
             _queryAmountFocusId = null;
             _queryMailTask = null;
+            ItemIconProvider.ResetFailures();
             ItemQueryCatalog.ResetQueryState();
             ItemQueryCatalog.ClearResults();
             ItemQueryCatalog.EnsureBaseLoaded();
@@ -616,9 +635,11 @@ namespace CAS.VisionHelper.Client
             float headerH = U(34f);
             float pad = U(14f);
             float gap = U(12f);
+            float iconW = U(34f);
+            float iconGap = U(8f);
 
             // 行内列布局（行分组内使用同一组设计单位；表头按 tableRect.x 偏移对齐）：
-            // [物品名称] [物品 ID] ... [数量输入] [生成 +] [复制 ID（文件）] [描述 ⓘ]
+            // [物品图标] [物品名称] [物品 ID] ... [数量输入] [生成 +] [复制 ID（文件）] [描述 ⓘ]
             float rowW = tableRect.width - U(2f);
             float infoArea = U(34f);
             float actionW = U(28f);
@@ -630,10 +651,12 @@ namespace CAS.VisionHelper.Client
             float genX = copyX - actionGap - actionW;
             float amountX = genX - U(6f) - amountW;
             float leftW = amountX - U(10f) - pad;
-            float nameW = (leftW - gap) * 0.42f;
-            float idW = leftW - gap - nameW;
-            float nameX = tableRect.x + pad;
-            float idX = tableRect.x + pad + nameW + gap;
+            float textW = Mathf.Max(U(60f), leftW - iconW - iconGap);
+            float nameW = (textW - gap) * 0.42f;
+            float idW = textW - gap - nameW;
+            float nameLocalX = pad + iconW + iconGap;
+            float nameX = tableRect.x + nameLocalX;
+            float idX = tableRect.x + nameLocalX + nameW + gap;
 
             // 表头：上两角连续曲率、下边平直
             float hx = tableRect.x + U(1f);
@@ -744,9 +767,39 @@ namespace CAS.VisionHelper.Client
                     }
 
                     float cy = rowY + _queryRowHeight * 0.5f;
-                    DsLabel(pad, cy - U(10f), nameW, U(20f), item.Name ?? string.Empty, 11f,
-                        TextPrimary, false, TextAnchor.MiddleLeft, false, true);
-                    DsLabel(pad + nameW + gap, cy - U(10f), idW, U(20f), item.Id ?? string.Empty, 10f,
+
+                    // 物品图标（物品名左侧）：圆角底板 + 游戏物品图标；加载中 / 不可用时显示箱子占位图标
+                    var itemIconRect = new Rect(pad, cy - iconW * 0.5f, iconW, iconW);
+                    DsSq(itemIconRect, 9f, tooltipActive || selected || hover ? Surface3 : Surface2, NControl);
+                    Texture2D itemIconTex;
+                    Rect itemIconUv;
+                    bool itemIconFull;
+                    if (ItemIconProvider.TryGet(item.Id, out itemIconTex, out itemIconUv, out itemIconFull))
+                    {
+                        Color prevColor = GUI.color;
+                        GUI.color = new Color(1f, 1f, 1f, _fade);
+                        var drawRect = new Rect(itemIconRect.x + U(2f), itemIconRect.y + U(2f),
+                            itemIconRect.width - U(4f), itemIconRect.height - U(4f));
+                        if (itemIconFull)
+                        {
+                            GUI.DrawTexture(drawRect, itemIconTex, ScaleMode.ScaleToFit, true);
+                        }
+                        else
+                        {
+                            GUI.DrawTextureWithTexCoords(drawRect, itemIconTex, itemIconUv, true);
+                        }
+
+                        GUI.color = prevColor;
+                    }
+                    else
+                    {
+                        DsIcon(itemIconRect.center.x - U(9f), itemIconRect.center.y - U(9f), U(18f), "box.png",
+                            TextFaint, 0.85f);
+                    }
+
+                    DsLabel(nameLocalX, cy - U(10f), nameW, U(20f), item.Name ?? string.Empty, 11f,
+                        QueryNameColor(item.Category), false, TextAnchor.MiddleLeft, false, true);
+                    DsLabel(nameLocalX + nameW + gap, cy - U(10f), idW, U(20f), item.Id ?? string.Empty, 10f,
                         TextSecondary, false, TextAnchor.MiddleLeft, true, true);
 
                     // 描述列：统一圆圈 i 图标

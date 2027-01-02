@@ -16,12 +16,19 @@ namespace CAS.VisionHelper.Client
     /// </summary>
     internal static class ItemQueryCatalog
     {
+        // 物品名称配色分类（物品管理器结果行）：
+        //   一般物品（白） / 剧情及任务物品（金：文件、磁带、笔记、任务物品等） / 技术物品（蓝：图鉴未收录的模板）
+        internal const byte CategoryGeneral = 0;
+        internal const byte CategoryStory = 1;
+        internal const byte CategoryTech = 2;
+
         internal sealed class QueryResult
         {
             internal string Id;
             internal string Name;
             internal string Description;
             internal int Rank;
+            internal byte Category;
         }
 
         private sealed class BaseItem
@@ -30,7 +37,19 @@ namespace CAS.VisionHelper.Client
             internal string NameZh;
             internal string Description;
             internal List<string> OtherNames;
+            internal bool QuestItem;
+            internal byte Category;
         }
+
+        /// <summary>任务 / 剧情类图鉴根分类：任务物品、笔记、录音带、[!] Battle Pass 文件、隐藏撤离点物品。</summary>
+        private static readonly HashSet<string> StoryRootIds = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "5b619f1a86f77450a702a6f3", // 任务物品 Task items
+            "67a23465e3515dec41059278", // 笔记 Notes
+            "65bcab6877b93a04772ae2d8", // 录音带 Audio tapes
+            "6a35427afc3f27b15905a876", // [!] Battle Pass 文件
+            "6af2facef55bc796530ab157" // 隐藏撤离点物品 [!]
+        };
 
         private static bool _baseLoaded;
         private static bool _baseLoading;
@@ -118,10 +137,14 @@ namespace CAS.VisionHelper.Client
                 }
 
                 ReadItemIds(itemsPath);
+                ClassifyItems();
                 LoadChineseNamesAndDescriptions();
 
                 _baseLoaded = true;
-                VisionHelperPlugin.Logger?.LogInfo("[物品管理器] 已加载物品索引 " + Items.Count + " 条");
+                VisionHelperPlugin.Logger?.LogInfo("[物品管理器] 已加载物品索引 " + Items.Count + " 条" +
+                                                   "（一般 " + _categoryCounts[CategoryGeneral] +
+                                                   " / 剧情及任务 " + _categoryCounts[CategoryStory] +
+                                                   " / 技术 " + _categoryCounts[CategoryTech] + "）");
                 return true;
             }
             catch (Exception ex)
@@ -166,14 +189,63 @@ namespace CAS.VisionHelper.Client
                     break;
                 }
 
-                if (reader.TokenType == JsonTokenType.StartObject)
+                if (reader.TokenType != JsonTokenType.StartObject)
                 {
-                    int depth = reader.CurrentDepth;
-                    while (reader.Read())
+                    continue;
+                }
+
+                // 流式读取物品对象：只关心 _props.QuestItem（专有任务物品标记），其余字段照旧跳过
+                bool questItem = false;
+                int itemDepth = reader.CurrentDepth;
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonTokenType.EndObject && reader.CurrentDepth == itemDepth)
                     {
-                        if (reader.TokenType == JsonTokenType.EndObject && reader.CurrentDepth == depth)
+                        break;
+                    }
+
+                    if (reader.TokenType != JsonTokenType.PropertyName)
+                    {
+                        continue;
+                    }
+
+                    string prop = reader.GetString();
+                    if (!reader.Read())
+                    {
+                        break;
+                    }
+
+                    if (prop == "_props" && reader.TokenType == JsonTokenType.StartObject)
+                    {
+                        int propsDepth = reader.CurrentDepth;
+                        while (reader.Read())
                         {
-                            break;
+                            if (reader.TokenType == JsonTokenType.EndObject && reader.CurrentDepth == propsDepth)
+                            {
+                                break;
+                            }
+
+                            if (reader.TokenType == JsonTokenType.PropertyName && reader.GetString() == "QuestItem")
+                            {
+                                if (reader.Read() && reader.TokenType == JsonTokenType.True)
+                                {
+                                    questItem = true;
+                                }
+                            }
+                        }
+                    }
+                    else if (reader.TokenType == JsonTokenType.StartObject
+                             || reader.TokenType == JsonTokenType.StartArray)
+                    {
+                        int depth = reader.CurrentDepth;
+                        while (reader.Read())
+                        {
+                            if ((reader.TokenType == JsonTokenType.EndObject
+                                 || reader.TokenType == JsonTokenType.EndArray)
+                                && reader.CurrentDepth == depth)
+                            {
+                                break;
+                            }
                         }
                     }
                 }
@@ -183,10 +255,140 @@ namespace CAS.VisionHelper.Client
                     continue;
                 }
 
-                var item = new BaseItem { Id = id, NameZh = null, Description = null };
+                var item = new BaseItem
+                {
+                    Id = id, NameZh = null, Description = null, QuestItem = questItem, Category = CategoryGeneral
+                };
                 Items.Add(item);
                 ById[id] = item;
             }
+        }
+
+        private static readonly int[] _categoryCounts = new int[3];
+
+        /// <summary>
+        /// 给每个物品归入三类之一（只读 handbook.json，一次性）：
+        ///   · 剧情及任务物品：_props.QuestItem = true，或图鉴根分类属于任务物品 / 笔记 / 录音带 / Battle Pass 文件 / 隐藏撤离点物品；
+        ///   · 技术物品：不在 handbook.json Items 中的模板（内衬、破片、容器模板等玩家无法正常获得的物品）；
+        ///   · 一般物品：其余图鉴收录物品。
+        /// </summary>
+        private static void ClassifyItems()
+        {
+            _categoryCounts[0] = _categoryCounts[1] = _categoryCounts[2] = 0;
+            for (int i = 0; i < Items.Count; i++)
+            {
+                Items[i].Category = Items[i].QuestItem ? CategoryStory : CategoryGeneral;
+            }
+
+            try
+            {
+                string path = Path.Combine(DataRoot, "templates", "handbook.json");
+                if (!File.Exists(path))
+                {
+                    VisionHelperPlugin.Logger?.LogWarning("[物品管理器] 找不到 handbook.json，技术 / 任务物品分类仅按 QuestItem 标记");
+                    CountCategories();
+                    return;
+                }
+
+                var categoryParent = new Dictionary<string, string>(160, StringComparer.Ordinal);
+                var itemParent = new Dictionary<string, string>(6000, StringComparer.Ordinal);
+                using (JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(path)))
+                {
+                    JsonElement root = doc.RootElement;
+                    JsonElement categories;
+                    if (root.TryGetProperty("Categories", out categories) && categories.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement c in categories.EnumerateArray())
+                        {
+                            string cid = ReadJsonString(c, "Id");
+                            if (string.IsNullOrEmpty(cid))
+                            {
+                                continue;
+                            }
+
+                            string parent = ReadJsonString(c, "ParentId");
+                            categoryParent[cid] = parent ?? string.Empty;
+                        }
+                    }
+
+                    JsonElement items;
+                    if (root.TryGetProperty("Items", out items) && items.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (JsonElement it in items.EnumerateArray())
+                        {
+                            string iid = ReadJsonString(it, "Id");
+                            if (string.IsNullOrEmpty(iid))
+                            {
+                                continue;
+                            }
+
+                            string parent = ReadJsonString(it, "ParentId");
+                            itemParent[iid] = parent ?? string.Empty;
+                        }
+                    }
+                }
+
+                for (int i = 0; i < Items.Count; i++)
+                {
+                    BaseItem item = Items[i];
+                    string parentId;
+                    if (!itemParent.TryGetValue(item.Id, out parentId))
+                    {
+                        // 图鉴未收录 → 技术物品（专有任务物品标记的除外，保持金色）
+                        item.Category = item.QuestItem ? CategoryStory : CategoryTech;
+                        continue;
+                    }
+
+                    string rootId = parentId;
+                    int guard = 0;
+                    string next;
+                    while (!string.IsNullOrEmpty(rootId) && categoryParent.TryGetValue(rootId, out next)
+                           && !string.IsNullOrEmpty(next) && guard++ < 16)
+                    {
+                        rootId = next;
+                    }
+
+                    if (item.QuestItem || StoryRootIds.Contains(rootId))
+                    {
+                        item.Category = CategoryStory;
+                    }
+                    else
+                    {
+                        item.Category = CategoryGeneral;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                VisionHelperPlugin.Logger?.LogWarning("[物品管理器] 读取 handbook 分类失败：" + ex.Message);
+            }
+
+            CountCategories();
+        }
+
+        private static void CountCategories()
+        {
+            _categoryCounts[0] = _categoryCounts[1] = _categoryCounts[2] = 0;
+            for (int i = 0; i < Items.Count; i++)
+            {
+                byte cat = Items[i].Category;
+                if (cat <= CategoryTech)
+                {
+                    _categoryCounts[cat]++;
+                }
+            }
+        }
+
+        private static string ReadJsonString(JsonElement element, string name)
+        {
+            JsonElement value;
+            if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out value)
+                && value.ValueKind == JsonValueKind.String)
+            {
+                return value.GetString();
+            }
+
+            return null;
         }
 
         /// <summary>读取 ch.json：填充中文名称（&lt;id&gt; Name）与描述（&lt;id&gt; Description）。</summary>
@@ -631,7 +833,8 @@ namespace CAS.VisionHelper.Client
                     Id = item.Id,
                     Name = DisplayNameForResult(item),
                     Description = item.Description,
-                    Rank = named[i].Value
+                    Rank = named[i].Value,
+                    Category = item.Category
                 });
             }
 
@@ -648,7 +851,8 @@ namespace CAS.VisionHelper.Client
                     Id = item.Id,
                     Name = DisplayNameForResult(item),
                     Description = item.Description,
-                    Rank = idHits[i].Value
+                    Rank = idHits[i].Value,
+                    Category = item.Category
                 });
             }
 

@@ -1,6 +1,6 @@
 # 0.4.5.0 验收记录
 
-版本：`0.4.5.0`（DLL 439,296 字节，SHA256 `bb055d4eb077176101f689946e4ac67a2020b97eb88589768ce3e4050f28a30a`，Release 0 警告 0 错误）
+版本：`0.4.5.0`（DLL 446,464 字节，SHA256 `4ebbfa12cd76cd86c248ce874c8856be13fcc8b66bd96b3a1245cf3a88988f5a`，Release 0 警告 0 错误；含 0.4.5 不进位追加的「物品管理器结果行物品图标与名称分类配色」）
 
 本版本包含三项新功能（另含 0.4.4.0 的「任务管理」）：
 
@@ -79,3 +79,34 @@
 | `05_give_mail_toast.png` | 非战局 spt give 成功 toast |
 | `06_raid_spawn_gpcoins.png` | 战局内 GP币 ×150 生成成功 toast（2 组） |
 | `07_container_markers_raid_crop.png` | 战局内容器标记（箱子图标 + 两行标签） |
+| `08_item_manager_icons_story.png` | 物品管理器搜索「文件」：金色剧情及任务物品 + 游戏物品图标 |
+| `09_item_manager_story_zoom.png` | 「文件」结果行放大：图标、金色名称 |
+| `10_item_manager_tech_blue.png` | 搜索「反光太阳镜」：蓝色技术物品 + 图标 |
+| `11_item_manager_tech_zoom.png` | 技术物品结果行放大 |
+| `12_item_manager_general_white.png` | 搜索「绷带」：白色一般物品 + 图标 |
+| `13_item_manager_keys_many_icons.png` | 搜索「钥匙」（276 条 / 显示前 200 条）：图标按需加载、金/蓝混排 |
+| `14_item_manager_raid_icon.png` | 工厂战局内物品管理器：GP币图标正常显示 |
+
+## 六、结果行物品图标与名称分类配色（0.4.5 补充，不进位）
+
+### 1. 物品图标（物品名左侧）
+
+- 参考 Oracle 物品实例管理器（`ItemViewFactory.LoadItemIcon(item, 1, false)` → `icon.Sprite.texture`，按 `TemplateId` 缓存 `Texture2D`）；
+- 本模组只有模板 ID：`ItemSpawner.CreateTemplateItem` 用 `ItemFactory.CreateItem(NextId, templateId, null)` 创建只读 `Item`（不进入背包 / 世界，不写玩家数据）；战局内 `_profileUpdaters` 为空时用 `ObjectsFactory.CurrentItemTemplates` 兜底构造 `ItemFactory`；
+- 加载顺序：先 `LoadItemIcon(item, 1, false)` 同步取缓存图标；为空则调用 `GetItemSpriteAsync(item, 1)` 异步加载 / 生成（`ItemIconProvider` 只在 OnGUI `Repaint` 事件推进，每帧最多推进一步）；异步失败再尝试一次 `LoadItemIcon(item, 1, true)` 强制生成；仍失败则记录一次警告并显示箱子占位图标；
+- 只缓存 `Texture2D` + 精灵 UV（不长期持有 `ItemIcon` / `Sprite`），贴图被卸载（伪 null）时自动重建；结果表行高不变，行首新增 34 设计单位圆角图标底板；
+- 实机（主菜单）：搜索「文件」异步生成 64×64、64×127 图标正常绘制；搜索「钥匙」时 276 条（显示前 200 条）逐行异步加载，4 秒内当前可见行全部出图，滚动到的新行按需加载；同步命中日志：`物品图标同步命中：543be5e94bdc2df1348b4568（64×64，耗时 3.0ms）`；
+- 实机（工厂战局）：搜索 GP币（`5d235b4d86f7742e017bc88a`）图标正常显示（截图 `14_item_manager_raid_icon.png`）。
+
+### 2. 物品名称分类配色
+
+`ItemQueryCatalog` 加载时流式捕获 `items.json` 的 `_props.QuestItem`，并读取 `handbook.json`（Categories 父子关系 + Items 收录与所属分类）建立根分类映射：
+
+| 分类 | 判定 | 颜色 |
+|---|---|---|
+| 一般物品 | 图鉴收录且不属于剧情 / 任务类的物品 | 白色 `#F2F5F7` |
+| 剧情及任务物品（文件、磁带等） | `_props.QuestItem = true`，或图鉴根分类为 任务物品 / 笔记 / 录音带 / [!] Battle Pass 文件 / 隐藏撤离点物品 | 金色 `#FFCC5C` |
+| 技术物品 | 未被 `handbook.json` `Items` 收录的模板（内衬、破片、容器模板等，含 158 个 Node 条目） | 蓝色 `#66B8FF` |
+
+- 加载统计日志：`已加载物品索引 6060 条（一般 4963 / 剧情及任务 385 / 技术 712）`；
+- 实机验证：搜索「文件」→ 金色（#1156 项目规格文件、0013 号保险文件夹等）；搜索「反光太阳镜」→ 蓝色（白色 / 绿色 / 蓝色三种模板均未收录进图鉴）；搜索「绷带」→ 白色（军用绷带、无菌绷带）；搜索「钥匙」→ 蓝色「钥匙」工具与金色「14-4 KORD 站点 K.Arshavin 钥匙卡 (受损)」（QuestItem 标记）同屏出现。
