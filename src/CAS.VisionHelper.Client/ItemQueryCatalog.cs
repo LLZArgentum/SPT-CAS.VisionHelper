@@ -17,10 +17,11 @@ namespace CAS.VisionHelper.Client
     internal static class ItemQueryCatalog
     {
         // 物品名称配色分类（物品管理器结果行）：
-        //   一般物品（白） / 剧情及任务物品（金：文件、磁带、笔记、任务物品等） / 技术物品（蓝：图鉴未收录的模板）
+        //   一般物品（白）/ 剧情物品（金：笔记、录音带、Battle Pass 文件、隐藏撤离点物品）/ 任务物品（白 + [任务] 前缀）/ 技术物品（蓝 + [技术] 前缀：图鉴未收录模板）
         internal const byte CategoryGeneral = 0;
         internal const byte CategoryStory = 1;
-        internal const byte CategoryTech = 2;
+        internal const byte CategoryQuest = 2;
+        internal const byte CategoryTech = 3;
 
         internal sealed class QueryResult
         {
@@ -41,15 +42,17 @@ namespace CAS.VisionHelper.Client
             internal byte Category;
         }
 
-        /// <summary>任务 / 剧情类图鉴根分类：任务物品、笔记、录音带、[!] Battle Pass 文件、隐藏撤离点物品。</summary>
+        /// <summary>剧情物品（金色）的图鉴根分类：笔记、录音带、[!] Battle Pass 文件、隐藏撤离点物品（文件、磁带等）。</summary>
         private static readonly HashSet<string> StoryRootIds = new HashSet<string>(StringComparer.Ordinal)
         {
-            "5b619f1a86f77450a702a6f3", // 任务物品 Task items
             "67a23465e3515dec41059278", // 笔记 Notes
             "65bcab6877b93a04772ae2d8", // 录音带 Audio tapes
             "6a35427afc3f27b15905a876", // [!] Battle Pass 文件
             "6af2facef55bc796530ab157" // 隐藏撤离点物品 [!]
         };
+
+        private const string TaskItemRootId = "5b619f1a86f77450a702a6f3"; // 图鉴「任务物品」根分类
+        private const int CategoryCount = 4;
 
         private static bool _baseLoaded;
         private static bool _baseLoading;
@@ -143,7 +146,8 @@ namespace CAS.VisionHelper.Client
                 _baseLoaded = true;
                 VisionHelperPlugin.Logger?.LogInfo("[物品管理器] 已加载物品索引 " + Items.Count + " 条" +
                                                    "（一般 " + _categoryCounts[CategoryGeneral] +
-                                                   " / 剧情及任务 " + _categoryCounts[CategoryStory] +
+                                                   " / 剧情 " + _categoryCounts[CategoryStory] +
+                                                   " / 任务 " + _categoryCounts[CategoryQuest] +
                                                    " / 技术 " + _categoryCounts[CategoryTech] + "）");
                 return true;
             }
@@ -264,20 +268,25 @@ namespace CAS.VisionHelper.Client
             }
         }
 
-        private static readonly int[] _categoryCounts = new int[3];
+        private static readonly int[] _categoryCounts = new int[CategoryCount];
 
         /// <summary>
-        /// 给每个物品归入三类之一（只读 handbook.json，一次性）：
-        ///   · 剧情及任务物品：_props.QuestItem = true，或图鉴根分类属于任务物品 / 笔记 / 录音带 / Battle Pass 文件 / 隐藏撤离点物品；
-        ///   · 技术物品：不在 handbook.json Items 中的模板（内衬、破片、容器模板等玩家无法正常获得的物品）；
+        /// 给每个物品归类（只读 handbook.json，一次性）：
+        ///   · 剧情物品：图鉴根分类属于 笔记 / 录音带 / Battle Pass 文件 / 隐藏撤离点物品（文件、磁带、笔记、纸条等）；
+        ///   · 任务物品：图鉴根分类为「任务物品」，或 _props.QuestItem = true 的其余物品（旧版任务道具，白色 + [任务] 前缀）；
+        ///   · 技术物品：不在 handbook.json Items 中的模板（内衬、破片、容器模板等玩家无法正常获得的物品，蓝色 + [技术] 前缀）；
         ///   · 一般物品：其余图鉴收录物品。
         /// </summary>
         private static void ClassifyItems()
         {
-            _categoryCounts[0] = _categoryCounts[1] = _categoryCounts[2] = 0;
+            for (int i = 0; i < CategoryCount; i++)
+            {
+                _categoryCounts[i] = 0;
+            }
+
             for (int i = 0; i < Items.Count; i++)
             {
-                Items[i].Category = Items[i].QuestItem ? CategoryStory : CategoryGeneral;
+                Items[i].Category = Items[i].QuestItem ? CategoryQuest : CategoryGeneral;
             }
 
             try
@@ -334,8 +343,8 @@ namespace CAS.VisionHelper.Client
                     string parentId;
                     if (!itemParent.TryGetValue(item.Id, out parentId))
                     {
-                        // 图鉴未收录 → 技术物品（专有任务物品标记的除外，保持金色）
-                        item.Category = item.QuestItem ? CategoryStory : CategoryTech;
+                        // 图鉴未收录 → 技术物品（带专有任务物品标记的除外，归为任务物品）
+                        item.Category = item.QuestItem ? CategoryQuest : CategoryTech;
                         continue;
                     }
 
@@ -348,9 +357,13 @@ namespace CAS.VisionHelper.Client
                         rootId = next;
                     }
 
-                    if (item.QuestItem || StoryRootIds.Contains(rootId))
+                    if (StoryRootIds.Contains(rootId))
                     {
                         item.Category = CategoryStory;
+                    }
+                    else if (item.QuestItem || rootId == TaskItemRootId)
+                    {
+                        item.Category = CategoryQuest;
                     }
                     else
                     {
@@ -368,11 +381,15 @@ namespace CAS.VisionHelper.Client
 
         private static void CountCategories()
         {
-            _categoryCounts[0] = _categoryCounts[1] = _categoryCounts[2] = 0;
+            for (int i = 0; i < CategoryCount; i++)
+            {
+                _categoryCounts[i] = 0;
+            }
+
             for (int i = 0; i < Items.Count; i++)
             {
                 byte cat = Items[i].Category;
-                if (cat <= CategoryTech)
+                if (cat < CategoryCount)
                 {
                     _categoryCounts[cat]++;
                 }

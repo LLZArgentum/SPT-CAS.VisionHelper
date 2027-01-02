@@ -43,7 +43,7 @@ namespace CAS.VisionHelper.Client
         private static readonly Color QueryTipBg = new Color(0.125f, 0.153f, 0.176f, 1f);   // #20272D
         private static readonly Color QueryTipLine = new Color(0.227f, 0.271f, 0.310f, 1f); // #3A454F
 
-        // 结果行物品名称配色：一般物品（白） / 剧情及任务物品（金） / 技术物品（蓝）
+        // 结果行物品名称配色：一般物品 / 任务物品（白） · 剧情物品（金） · 技术物品（蓝）
         private static readonly Color QueryNameGeneral = new Color(0.949f, 0.961f, 0.969f); // #F2F5F7
         private static readonly Color QueryNameStory = new Color(1f, 0.800f, 0.361f);        // #FFCC5C
         private static readonly Color QueryNameTech = new Color(0.400f, 0.722f, 1f);         // #66B8FF
@@ -58,6 +58,26 @@ namespace CAS.VisionHelper.Client
                     return QueryNameTech;
                 default:
                     return QueryNameGeneral;
+            }
+        }
+
+        /// <summary>结果行显示名：任务物品前加 [任务]，技术物品前加 [技术]，其余原样。</summary>
+        private static string QueryDisplayName(ItemQueryCatalog.QueryResult item)
+        {
+            string name = item != null ? (item.Name ?? string.Empty) : string.Empty;
+            if (item == null)
+            {
+                return name;
+            }
+
+            switch (item.Category)
+            {
+                case ItemQueryCatalog.CategoryQuest:
+                    return "[任务] " + name;
+                case ItemQueryCatalog.CategoryTech:
+                    return "[技术] " + name;
+                default:
+                    return name;
             }
         }
 
@@ -797,7 +817,7 @@ namespace CAS.VisionHelper.Client
                             TextFaint, 0.85f);
                     }
 
-                    DsLabel(nameLocalX, cy - U(10f), nameW, U(20f), item.Name ?? string.Empty, 11f,
+                    DsLabel(nameLocalX, cy - U(10f), nameW, U(20f), QueryDisplayName(item), 11f,
                         QueryNameColor(item.Category), false, TextAnchor.MiddleLeft, false, true);
                     DsLabel(nameLocalX + nameW + gap, cy - U(10f), idW, U(20f), item.Id ?? string.Empty, 10f,
                         TextSecondary, false, TextAnchor.MiddleLeft, true, true);

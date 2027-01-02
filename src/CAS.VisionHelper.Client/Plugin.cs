@@ -178,7 +178,27 @@ namespace CAS.VisionHelper.Client
                 harmony.PatchAll(typeof(GameStartPatch));
                 harmony.PatchAll(typeof(UiInputBlockUpdatePatch));
                 harmony.PatchAll(typeof(UiInputBlockFixedPatch));
-                Log.LogInfo("战局入口补丁已安装：GameWorld.OnGameStarted；界面输入拦截已安装");
+                try
+                {
+                    // 非战局场景（主菜单等）点击穿透拦截：配置界面打开时跳过 uGUI 输入派发
+                    var pointerTarget = AccessTools.Method(
+                        typeof(UnityEngine.EventSystems.StandaloneInputModule), "Process");
+                    if (pointerTarget != null)
+                    {
+                        harmony.Patch(pointerTarget,
+                            prefix: new HarmonyMethod(typeof(UiInputBlockPointerPatch), "Prefix"));
+                    }
+                    else
+                    {
+                        Log.LogWarning("未找到 StandaloneInputModule.Process，主菜单点击可能穿透到游戏 UI");
+                    }
+                }
+                catch (System.Exception patchEx)
+                {
+                    Log.LogWarning("uGUI 点击穿透拦截安装失败（主菜单点击可能穿透到游戏 UI）：" + patchEx.Message);
+                }
+
+                Log.LogInfo("战局入口补丁已安装：GameWorld.OnGameStarted；界面输入拦截已安装（InputManager + StandaloneInputModule）");
             }
             catch (Exception ex)
             {
