@@ -43,9 +43,10 @@ namespace CAS.VisionHelper.Client
         private static readonly Color QueryTipBg = new Color(0.125f, 0.153f, 0.176f, 1f);   // #20272D
         private static readonly Color QueryTipLine = new Color(0.227f, 0.271f, 0.310f, 1f); // #3A454F
 
-        // 结果行物品名称配色：一般物品 / 任务物品（白） · 剧情物品（金） · 技术物品（蓝）
+        // 结果行物品名称配色：一般物品（白） · 剧情物品（金） · 任务物品（紫） · 技术物品（蓝）
         private static readonly Color QueryNameGeneral = new Color(0.949f, 0.961f, 0.969f); // #F2F5F7
         private static readonly Color QueryNameStory = new Color(1f, 0.800f, 0.361f);        // #FFCC5C
+        private static readonly Color QueryNameQuest = new Color(0.780f, 0.573f, 0.918f);   // #C792EA
         private static readonly Color QueryNameTech = new Color(0.400f, 0.722f, 1f);         // #66B8FF
 
         private static Color QueryNameColor(byte category)
@@ -54,6 +55,8 @@ namespace CAS.VisionHelper.Client
             {
                 case ItemQueryCatalog.CategoryStory:
                     return QueryNameStory;
+                case ItemQueryCatalog.CategoryQuest:
+                    return QueryNameQuest;
                 case ItemQueryCatalog.CategoryTech:
                     return QueryNameTech;
                 default:
@@ -61,7 +64,7 @@ namespace CAS.VisionHelper.Client
             }
         }
 
-        /// <summary>结果行显示名：任务物品前加 [任务]，技术物品前加 [技术]，其余原样。</summary>
+        /// <summary>结果行显示名：剧情物品前加 [剧情]、任务物品前加 [任务]、技术物品前加 [技术]，一般物品原样。</summary>
         private static string QueryDisplayName(ItemQueryCatalog.QueryResult item)
         {
             string name = item != null ? (item.Name ?? string.Empty) : string.Empty;
@@ -72,6 +75,8 @@ namespace CAS.VisionHelper.Client
 
             switch (item.Category)
             {
+                case ItemQueryCatalog.CategoryStory:
+                    return "[剧情] " + name;
                 case ItemQueryCatalog.CategoryQuest:
                     return "[任务] " + name;
                 case ItemQueryCatalog.CategoryTech:
